@@ -242,11 +242,23 @@ def chunk_text(
     return chunk_sentences(text, size=size, overlap=overlap)
 
 
-def _ocr_image_plan(path: Path) -> str:
-    """OCR an image floor plan to text (requires OCR enabled + deps + Tesseract)."""
-    from app.rag.ocr import image_to_text, normalize_ocr_text
+# A text PDF with fewer extractable characters than this is treated as a scan.
+_MIN_PDF_TEXT_CHARS = 40
 
-    return normalize_ocr_text(image_to_text(path))
+
+def _ocr_image_plan(path: Path) -> str:
+    """OCR an image floor plan to text (layout-aware, plain-text fallback)."""
+    from app.rag.ocr import image_to_layout_text, normalize_ocr_text
+
+    text, _note = image_to_layout_text(path, fallback_to_plain=True)
+    return normalize_ocr_text(text)
+
+
+def _ocr_pdf_plan(path: Path) -> str:
+    """OCR every page of a scanned / image-only PDF plan."""
+    from app.rag.ocr import normalize_ocr_text, pdf_images_to_text
+
+    return normalize_ocr_text(pdf_images_to_text(path))
 
 
 def load_plan_text(path: Path) -> str:
@@ -263,7 +275,24 @@ def load_plan_text(path: Path) -> str:
     if suffix in _TEXT_EXTS:
         return path.read_text(encoding="utf-8", errors="ignore")
     if suffix in _PDF_EXTS:
-        return _read_pdf(path)
+        pages = _read_pdf_pages(path)
+        text = "\n".join(pages)
+        settings = get_settings()
+        # Scanned / image-only PDF: no usable text layer, so OCR it at upload time.
+        if len(text.strip()) < _MIN_PDF_TEXT_CHARS and settings.ocr_enabled:
+            if len(pages) > settings.ocr_max_pages:
+                raise ValueError(
+                    f"Scanned PDF has {len(pages)} pages; OCR is limited to "
+                    f"{settings.ocr_max_pages} (OCR_MAX_PAGES). Split the plan."
+                )
+            try:
+                ocr_text = _ocr_pdf_plan(path)
+            except RuntimeError:
+                if text.strip():
+                    return text  # short text PDF: keep what we already read
+                raise
+            return ocr_text or text
+        return text
     if suffix in _IMAGE_EXTS:
         if not get_settings().ocr_enabled:
             raise ValueError(
@@ -271,5 +300,10 @@ def load_plan_text(path: Path) -> str:
                 "disabled. Set OCR_ENABLED=true (OCR_PROVIDER=nim for PaddleOCR "
                 "on NVIDIA NIM, or tesseract), or upload a text/PDF plan."
             )
-        return _ocr_image_plan(path)
+        try:
+            return _ocr_image_plan(path)
+        except RuntimeError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - unreadable / corrupt image
+            raise ValueError(f"OCR failed: {exc}") from exc
     raise ValueError(f"Unsupported plan file type: {suffix}")

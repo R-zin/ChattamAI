@@ -242,6 +242,11 @@ class Settings(BaseModel):
         )
     )
 
+    # Upper bound on pages OCR'd for one scanned PDF upload (cost / timeout guard).
+    ocr_max_pages: int = Field(
+        default_factory=lambda: int(os.getenv("OCR_MAX_PAGES", "").strip() or 30)
+    )
+
     # --- Embeddings (OpenAI / NVIDIA NIM) ---
     embedding_provider: str = Field(default_factory=_default_embedding_provider)
     openai_api_key: Optional[str] = Field(

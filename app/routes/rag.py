@@ -452,11 +452,20 @@ def check_upload(
     actor: Optional["User"] = Depends(require_auth),
 ) -> ComplianceResponse:
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in {".txt", ".md", ".text", ".pdf"}:
+    ocr_on = get_settings().ocr_enabled
+    allowed = {".txt", ".md", ".text", ".pdf"} | (_OCR_IMAGE_EXTS if ocr_on else set())
+    if suffix not in allowed:
         raise HTTPException(
             status_code=415,
-            detail="Unsupported file type. Upload a .txt, .md, or .pdf plan.",
+            detail="Unsupported file type. Upload a .txt, .md, or .pdf plan"
+            + (", or a plan image." if ocr_on else "."),
         )
+    if ocr_on and suffix in _OCR_IMAGE_EXTS:
+        from app.rag.ocr import ocr_unavailable_reason
+
+        unavailable = ocr_unavailable_reason()
+        if unavailable:
+            raise HTTPException(status_code=503, detail=unavailable)
     content = file.file.read(MAX_UPLOAD_SIZE + 1)
     if len(content) > MAX_UPLOAD_SIZE:
         raise HTTPException(

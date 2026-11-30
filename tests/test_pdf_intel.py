@@ -303,3 +303,89 @@ def test_live_nemotron_vl_blueprint_parsing(sample_drawing_pdf: Path):
     assert facts.ground_coverage_sqm > 0
     assert facts.built_up_area_sqm > 0
     assert facts.front_setback_m > 0
+
+
+# -- OCR for scanned drawings -------------------------------------------------
+_OCR_AREA_TEXT = (
+    "PROPOSED RESIDENTIAL BUILDING IN EDAPPALLY GRAMA PANCHAYAT\n"
+    "OCCUPANCY: GROUP A1 RESIDENTIAL\n"
+    "Plot Area: 280.00 Sq.m\n"
+    "Ground Floor Area: 110.00 Sq.m\n"
+    "First Floor Area: 95.00 Sq.m\n"
+    "Total Built-up Area: 205.00 Sq.m\n"
+    "Building Height: 7.80 m\n"
+    "No. of Floors: 2 (G+1)\n"
+    "Access Road Width: 4.20 m\n"
+    "Front Setback: 3.40 m\n"
+    "Rear Setback: 1.80 m\n"
+    "Side Setback 1: 1.50 m\n"
+    "Side Setback 2: 1.20 m\n"
+)
+
+
+def _blank_pdf(tmp_path: Path, pages: int = 1) -> Path:
+    pdf = tmp_path / "scan.pdf"
+    doc = fitz.open()
+    for _ in range(pages):
+        doc.new_page()
+    doc.save(str(pdf))
+    doc.close()
+    return pdf
+
+
+def _ocr_on(monkeypatch, max_pages: int = 30):
+    import app.pdf_intel.normalizer as norm
+
+    class S:
+        ocr_enabled = True
+        ocr_max_pages = max_pages
+
+    monkeypatch.setattr(norm, "get_settings", lambda: S())
+    return norm
+
+
+def test_scanned_pdf_is_ocrd_into_plan_facts(tmp_path: Path, monkeypatch):
+    _ocr_on(monkeypatch)
+    monkeypatch.setattr("app.rag.ocr.pdf_images_to_text", lambda p: _OCR_AREA_TEXT)
+    facts = build_plan_facts_from_pdf(_blank_pdf(tmp_path))
+    assert facts.plot_area_sqm == 280.0
+    assert facts.built_up_area_sqm == 205.0
+    assert facts.front_setback_m == 3.40
+    assert facts.jurisdiction == Jurisdiction.PANCHAYAT
+
+
+def test_scanned_pdf_over_page_cap_rejected(tmp_path: Path, monkeypatch):
+    _ocr_on(monkeypatch, max_pages=2)
+    monkeypatch.setattr(
+        "app.rag.ocr.pdf_images_to_text",
+        lambda p: pytest.fail("OCR must not run past the page cap"),
+    )
+    with pytest.raises(ValueError, match="OCR_MAX_PAGES"):
+        build_plan_facts_from_pdf(_blank_pdf(tmp_path, pages=3))
+
+
+def test_text_pdf_does_not_trigger_ocr(sample_drawing_pdf: Path, monkeypatch):
+    _ocr_on(monkeypatch)
+    monkeypatch.setattr(
+        "app.rag.ocr.pdf_images_to_text",
+        lambda p: pytest.fail("OCR must not run on a text PDF"),
+    )
+    assert build_plan_facts_from_pdf(sample_drawing_pdf).plot_area_sqm == 280.0
+
+
+def test_scanned_pdf_ocr_failure_falls_through_to_clear_error(
+    tmp_path: Path, monkeypatch
+):
+    _ocr_on(monkeypatch)
+
+    def boom(p):
+        raise RuntimeError("OCR dependency missing")
+
+    monkeypatch.setattr("app.rag.ocr.pdf_images_to_text", boom)
+    import app.pdf_intel.vision_extractor as ve
+
+    monkeypatch.setattr(
+        ve, "extract_plan_facts_with_nemotron_vl", lambda *a, **kw: None
+    )
+    with pytest.raises(ValueError, match="Failed to extract mandatory parameters"):
+        build_plan_facts_from_pdf(_blank_pdf(tmp_path))

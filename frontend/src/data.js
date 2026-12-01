@@ -512,3 +512,22 @@ export async function googleCallbackLogin({ code, state, redirectUri } = {}) {
 export async function googleTokenLogin({ credential }) {
   return publicPost('/auth/google/token', { credential }, 'Google token verification failed')
 }
+
+// ---- Official KBR amendment sync -------------------------------------------------
+// New or changed official rule PDFs are fetched by the backend, staged, and wait
+// for an admin decision here. Nothing is indexed until it is approved.
+export async function fetchAmendments() {
+  return request('/api/amendments')
+}
+
+export async function fetchAmendmentStatus() {
+  return request('/api/amendments/status')
+}
+
+export async function checkAmendments() {
+  return request('/api/amendments/check', { method: 'POST' })
+}
+
+export async function decideAmendment(id, decision, note) {
+  return postJson(`/api/amendments/${encodeURIComponent(id)}/${decision}`, { note })
+}

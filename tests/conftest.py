@@ -313,6 +313,7 @@ def app_client(tmp_path):
 def _disable_startup_ingest(monkeypatch):
     """Keep app startup from ingesting (and calling real providers) in tests."""
     monkeypatch.setenv("AUTO_INGEST", "0")
+    monkeypatch.setenv("AMENDMENT_SYNC_ENABLED", "0")
 
 
 @pytest.fixture(autouse=True)

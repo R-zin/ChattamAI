@@ -104,7 +104,11 @@ def init_db() -> None:
     fails, falls back to the idempotent ``create_all`` + column-ensure so the
     schema is always present (and so offline tests / missing-ini still boot).
     """
-    from app.services import dbmodel, report_model  # noqa: F401  (register models)
+    from app.services import (  # noqa: F401  (register models)
+        amendment_model,
+        dbmodel,
+        report_model,
+    )
 
     if not _run_alembic_upgrade():
         # Legacy/offline path: create missing tables, then patch old tables that

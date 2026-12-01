@@ -3,6 +3,7 @@ import { Header } from '../components/AppShell.jsx'
 import { AppFooter } from '../components/Shared.jsx'
 import Pill from '../components/Pill.jsx'
 import Icon from '../components/Icon.jsx'
+import AmendmentsPanel from '../components/AmendmentsPanel.jsx'
 import { toast } from '../components/Toast.jsx'
 import {
   fetchKbrDocuments,
@@ -442,6 +443,9 @@ export default function Knowledge() {
             </table>
           </div>
         </div>
+
+        {/* Official amendments awaiting review */}
+        <AmendmentsPanel onIndexed={refresh} />
 
         {/* Ingestion Progress */}
         {(ingesting || pct > 0) && (

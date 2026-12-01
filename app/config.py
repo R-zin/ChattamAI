@@ -242,6 +242,28 @@ class Settings(BaseModel):
         )
     )
 
+    # Upper bound on pages OCR'd for one scanned PDF upload (cost / timeout guard).
+    ocr_max_pages: int = Field(
+        default_factory=lambda: int(os.getenv("OCR_MAX_PAGES", "").strip() or 30)
+    )
+
+    # --- Official KBR amendment sync (app/amendments) ---
+    # Background check of official LSGD sources for new/changed rule documents.
+    # New documents are staged and wait for an admin to approve them.
+    amendment_sync_enabled: bool = Field(
+        default_factory=lambda: os.getenv("AMENDMENT_SYNC_ENABLED", "1").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
+    amendment_check_interval_hours: float = Field(
+        default_factory=lambda: float(
+            os.getenv("AMENDMENT_CHECK_INTERVAL_HOURS", "").strip() or 24
+        )
+    )
+    # Extra official PDF URLs to watch (comma separated; host must be allowlisted).
+    amendment_extra_urls: str = Field(
+        default_factory=lambda: os.getenv("AMENDMENT_EXTRA_URLS", "").strip()
+    )
+
     # --- Embeddings (OpenAI / NVIDIA NIM) ---
     embedding_provider: str = Field(default_factory=_default_embedding_provider)
     openai_api_key: Optional[str] = Field(

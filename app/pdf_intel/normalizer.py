@@ -5,11 +5,51 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
-from app.pdf_intel.area_statement_parser import parse_pdf_area_statement
-from app.pdf_intel.drawing_extractor import extract_title_block_info
+import fitz
+
+from app.config import get_settings
+from app.pdf_intel.area_statement_parser import (
+    _extract_from_text,
+    parse_pdf_area_statement,
+)
+from app.pdf_intel.drawing_extractor import (
+    classify_text_metadata,
+    extract_title_block_info,
+)
 from app.rules.models import Jurisdiction, OccupancyGroup, PlanFacts
 
 logger = logging.getLogger(__name__)
+
+# Below this many characters of embedded text a PDF is treated as a scan.
+_MIN_TEXT_LAYER_CHARS = 40
+
+
+def _ocr_scanned_pdf(pdf_path: Path) -> Optional[str]:
+    """OCR text of an image-only PDF, or None when it has a text layer / OCR is off.
+
+    Raises ``ValueError`` when the scan exceeds ``OCR_MAX_PAGES``. An OCR engine
+    failure is logged and returns None so the vision fallback can still run.
+    """
+    settings = get_settings()
+    if not settings.ocr_enabled:
+        return None
+    with fitz.open(str(pdf_path)) as doc:
+        page_count = len(doc)
+        text_chars = sum(len(page.get_text("text").strip()) for page in doc)
+    if text_chars >= _MIN_TEXT_LAYER_CHARS:
+        return None
+    if page_count > settings.ocr_max_pages:
+        raise ValueError(
+            f"Scanned PDF has {page_count} pages; OCR is limited to "
+            f"{settings.ocr_max_pages} (OCR_MAX_PAGES). Split the plan."
+        )
+    try:
+        from app.rag.ocr import normalize_ocr_text, pdf_images_to_text
+
+        return normalize_ocr_text(pdf_images_to_text(pdf_path)) or None
+    except Exception as exc:  # noqa: BLE001 - fall back to vision extraction
+        logger.warning("OCR of scanned PDF failed: %s", exc)
+        return None
 
 
 def build_plan_facts_from_pdf(
@@ -24,8 +64,15 @@ def build_plan_facts_from_pdf(
     - User overrides (if any passed via API request)
     """
     overrides = overrides or {}
-    pdf_data = parse_pdf_area_statement(pdf_path)
-    title_data = extract_title_block_info(pdf_path)
+    ocr_text = _ocr_scanned_pdf(pdf_path)
+    if ocr_text:
+        # Scanned drawing: run the same text parsers over the OCR output.
+        pdf_data = _extract_from_text(ocr_text)
+        pdf_data["source_pdf_page"] = 1
+        title_data = classify_text_metadata(ocr_text)
+    else:
+        pdf_data = parse_pdf_area_statement(pdf_path)
+        title_data = extract_title_block_info(pdf_path)
 
     # Merge hierarchy: extracted title -> extracted area statement -> explicit user overrides
     merged: Dict[str, Any] = {}

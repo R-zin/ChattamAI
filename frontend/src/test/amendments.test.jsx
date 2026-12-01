@@ -60,6 +60,24 @@ describe('AmendmentsPanel', () => {
     expect(onIndexed).toHaveBeenCalled()
   })
 
+  it('labels bundles, covered documents and notes for the reviewer', async () => {
+    state.list = [
+      {
+        ...PENDING,
+        id: 8,
+        filename: '2019_kmbr.pdf',
+        go_number: '57/2020/LSGD, 77/2019/LSGD',
+        note: 'Also contains notifications already held: 77/2019/LSGD in gz20191108_24873.pdf (pending_review).',
+      },
+      { ...PENDING, id: 9, rulebook: 'kmbr,kpbr', status: 'covered', note: 'Every notification is already held.' },
+    ]
+    render(<AmendmentsPanel />)
+    expect(await screen.findByText(/Also contains notifications already held/)).toBeTruthy()
+    expect(screen.getByText('KMBR + KPBR')).toBeTruthy()
+    expect(screen.getByText('IN OTHER DOCUMENTS')).toBeTruthy()
+    expect(screen.getByText('Every notification is already held.')).toBeTruthy()
+  })
+
   it('shows an empty state, not placeholder data', async () => {
     state.list = []
     render(<AmendmentsPanel />)

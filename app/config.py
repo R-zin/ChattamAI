@@ -263,6 +263,52 @@ class Settings(BaseModel):
     amendment_extra_urls: str = Field(
         default_factory=lambda: os.getenv("AMENDMENT_EXTRA_URLS", "").strip()
     )
+    # Also list LSGD's "Gazette Notifications" feed to find building-rule
+    # notifications that are not in the known-source list (app/amendments/sources.py).
+    amendment_discovery_enabled: bool = Field(
+        default_factory=lambda: os.getenv("AMENDMENT_DISCOVERY_ENABLED", "1")
+        .strip()
+        .lower()
+        in ("1", "true", "yes", "on")
+    )
+
+    # --- Vector store (app/rag/vector_backends.py) ---
+    # "faiss" (default): an in-process index saved in INDEX_DIR. "pinecone": a
+    # Pinecone serverless index over its REST API; the index is created (cosine,
+    # dimension = the embedding dimension) when missing unless
+    # PINECONE_CREATE_INDEX is off. Each embedding model / index version gets
+    # its own namespace "<PINECONE_NAMESPACE>-v<version>-<fingerprint>".
+    vector_store_provider: str = Field(
+        default_factory=lambda: _env_choice("VECTOR_STORE_PROVIDER") or "faiss"
+    )
+    pinecone_api_key: Optional[str] = Field(
+        default_factory=lambda: _env_key("PINECONE_API_KEY")
+    )
+    pinecone_index: str = Field(
+        default_factory=lambda: _clean_key(os.getenv("PINECONE_INDEX"))
+        or "chattamai-kbr"
+    )
+    # Optional data-plane host (skips the control-plane lookup), e.g.
+    # "chattamai-kbr-abc123.svc.aped-4627-b74a.pinecone.io".
+    pinecone_host: Optional[str] = Field(
+        default_factory=lambda: _clean_key(os.getenv("PINECONE_HOST"))
+    )
+    pinecone_namespace: str = Field(
+        default_factory=lambda: _clean_key(os.getenv("PINECONE_NAMESPACE")) or "kbr"
+    )
+    pinecone_cloud: str = Field(
+        default_factory=lambda: _clean_key(os.getenv("PINECONE_CLOUD")) or "aws"
+    )
+    pinecone_region: str = Field(
+        default_factory=lambda: _clean_key(os.getenv("PINECONE_REGION")) or "us-east-1"
+    )
+    pinecone_create_index: bool = Field(
+        default_factory=lambda: os.getenv("PINECONE_CREATE_INDEX", "1").strip().lower()
+        in ("1", "true", "yes", "on")
+    )
+    pinecone_timeout: float = Field(
+        default_factory=lambda: float(os.getenv("PINECONE_TIMEOUT", "").strip() or 30)
+    )
 
     # --- Embeddings (OpenAI / NVIDIA NIM) ---
     embedding_provider: str = Field(default_factory=_default_embedding_provider)

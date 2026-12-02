@@ -1,4 +1,4 @@
-"""Unit tests for LSGD Compliance Audit Report Generator (V2) and K-Smart Export."""
+"""Unit tests for the advisory self-assessment PDF (V2) and the JSON export."""
 
 from pathlib import Path
 import fitz  # PyMuPDF
@@ -53,9 +53,20 @@ def test_generate_compliance_pdf_report_bytes(test_plan_facts: PlanFacts):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     assert len(doc) >= 1
     text = doc[0].get_text("text")
-    assert "LOCAL SELF GOVERNMENT DEPARTMENT" in text
-    assert "KERALA BUILDING RULES" in text
-    assert "FULLY COMPLIANT" in text
+    assert "SELF-ASSESSMENT (ADVISORY)" in text
+    assert "Not a permit, approval or certificate" in text
+    assert "NO ISSUES FOUND" in text
+    # It must never pass itself off as a government document or approval.
+    for banned in (
+        "GOVERNMENT OF KERALA",
+        "LOCAL SELF GOVERNMENT DEPARTMENT",
+        "CERTIFICATE (",
+        "LSGD Verification Officer",
+        "Assistant Engineer",
+        "permit issuance",
+        "FULLY COMPLIANT",
+    ):
+        assert banned not in text, banned
     doc.close()
 
 
@@ -148,6 +159,8 @@ def test_api_ksmart_export_endpoint(test_plan_facts: PlanFacts):
     data = resp.json()
     assert data["ksmart_metadata"]["statutory_rules"] == "KPBR_2019"
     assert data["ksmart_metadata"]["jurisdiction_type"] == "PANCHAYAT"
-    assert data["compliance_summary"]["overall_status"] == "APPROVED"
+    assert data["compliance_summary"]["overall_status"] == "NO_ISSUES_FOUND"
+    assert data["ksmart_metadata"]["advisory"] is True
+    assert "Not a permit" in data["ksmart_metadata"]["disclaimer"]
     assert "violations_ledger" in data
     assert "statutory_concessions" in data

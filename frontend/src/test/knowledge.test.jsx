@@ -131,6 +131,35 @@ describe('Knowledge page', () => {
   })
 })
 
+describe('Knowledge page administration', () => {
+  const backend = (me) =>
+    stubBackend({
+      '/api/kbr/index': INDEX_STATS,
+      '/api/kbr/documents': KBR_DOCUMENTS,
+      '/api/amendments': [],
+      '/api/amendments/status': { enabled: true, interval_hours: 24, last_check: {} },
+      '/auth/me': me,
+    })
+
+  it('hides re-index, upload and amendment decisions from a non-admin', async () => {
+    backend({ user_id: 'u1', email: 'architect@example.com', is_admin: false })
+    renderPage(Knowledge)
+    expect(await screen.findByText('Only administrators can add rule documents.')).toBeTruthy()
+    expect(screen.queryByText(/RE-INDEX RULES/)).toBeNull()
+    expect(screen.queryByText(/UPLOAD DOCUMENT/)).toBeNull()
+    expect(await screen.findByText(/Only administrators can check for or decide on amendments/)).toBeTruthy()
+    expect(screen.queryByText(/CHECK FOR AMENDMENTS/)).toBeNull()
+  })
+
+  it('shows them to an admin, and when the user is unknown the server decides', async () => {
+    backend({ user_id: 'u2', email: 'admin@example.com', is_admin: true })
+    renderPage(Knowledge)
+    expect(await screen.findByText(/CHECK FOR AMENDMENTS/)).toBeTruthy()
+    expect(screen.getByText(/RE-INDEX RULES/)).toBeTruthy()
+    expect(screen.getByText(/UPLOAD DOCUMENT/)).toBeTruthy()
+  })
+})
+
 describe('Results page evidence', () => {
   afterEach(() => sessionStorage.clear())
 

@@ -89,9 +89,9 @@ export default function VisualWorkbench() {
   const handleDownloadPdf = async () => {
     if (!file) return
     try {
-      toast('Generating signed LSGD PDF certificate…', 'ok')
+      toast('Generating the self-assessment PDF…', 'ok')
       await exportPdfReportV2(file)
-      toast('PDF certificate downloaded.', 'ok')
+      toast('Self-assessment PDF downloaded.', 'ok')
     } catch (err) {
       toast(err.message || 'Export error', 'danger')
     }
@@ -248,7 +248,7 @@ export default function VisualWorkbench() {
                       DROP ARCHITECTURAL DRAWING PDF HERE
                     </div>
                     <div className="text-[11px] mono text-ink-3 mt-1">
-                      Supports A4/A3/A1/A0 sheets with certified Area Statement schedules
+                      Supports A4/A3/A1/A0 sheets with an Area Statement schedule
                     </div>
                   </div>
                 )}
@@ -384,7 +384,7 @@ export default function VisualWorkbench() {
                   <CardHeader>
                     <CardTitle>
                       <Icon name="layers" />
-                      <span>Certified Area Schedule Data</span>
+                      <span>Area Schedule Data</span>
                     </CardTitle>
                     <span className="text-[9px] mono text-ink-3">
                       AUTO-EXTRACTED

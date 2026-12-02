@@ -345,6 +345,10 @@ class UserResponse(BaseModel):
     created_at: Optional[str] = None
     totp_enabled: bool = False
     auth_provider: Optional[str] = "local"
+    is_admin: bool = Field(
+        default=False,
+        description="May use admin-only routes (corpus, index, amendments)",
+    )
 
 
 # --- Google OAuth models (additive) ---------------------------------------

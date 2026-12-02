@@ -17,8 +17,10 @@ const RULEBOOK = { kpbr: 'KPBR', kmbr: 'KMBR' }
 /**
  * Official amendment sync: lists documents the backend found on LSGD sources and
  * lets an admin approve (index) or reject each one. Shows backend data only.
+ * `canManage` false (a non-admin) hides the check and decision buttons; the
+ * server enforces the same rule.
  */
-export default function AmendmentsPanel({ onIndexed }) {
+export default function AmendmentsPanel({ onIndexed, canManage = true }) {
   const [rows, setRows] = useState(null)
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
@@ -90,6 +92,7 @@ export default function AmendmentsPanel({ onIndexed }) {
               : 'Checking sync status…'}
           </p>
         </div>
+        {canManage ? (
         <button
           onClick={runCheck}
           disabled={checking}
@@ -97,6 +100,9 @@ export default function AmendmentsPanel({ onIndexed }) {
         >
           <Icon name="refresh-cw" /> {checking ? 'CHECKING…' : 'CHECK FOR AMENDMENTS'}
         </button>
+        ) : (
+          <span className="text-[11px] mono text-ink-3">Only administrators can check for or decide on amendments.</span>
+        )}
       </div>
       {error ? (
         <div role="alert" className="px-5 py-4 text-xs mono text-danger">Could not load amendments: {error}</div>
@@ -133,7 +139,7 @@ export default function AmendmentsPanel({ onIndexed }) {
                     <td className="px-4 py-3.5 text-[10px] mono text-ink-2">{r.supersedes?.length ? r.supersedes.join(', ') : '—'}</td>
                     <td className="px-4 py-3.5"><Pill kind={meta.pill}>{meta.label}</Pill></td>
                     <td className="px-4 py-3.5">
-                      {r.status === 'pending_review' ? (
+                      {r.status === 'pending_review' && canManage ? (
                         <div className="flex gap-2">
                           <button
                             onClick={() => decide(r, 'approve')}

@@ -11,18 +11,16 @@ from sqlalchemy.orm import Session
 from app.amendments import service
 from app.config import get_settings
 from app.rag.system import RAGSystem
-from app.routes.auth import get_db, require_auth
+from app.routes.auth import get_db, require_admin, require_auth
 from app.routes.rag import get_rag
 from app.services.amendment_model import AmendmentDocument
 
 if TYPE_CHECKING:
     from app.services.dbmodel import User
 
-router = APIRouter(
-    prefix="/api/amendments",
-    tags=["amendments"],
-    dependencies=[Depends(require_auth)],
-)
+# Reading the list is open to any signed-in user; checking sources and
+# approving/rejecting documents changes the rule corpus, so it is admin-only.
+router = APIRouter(prefix="/api/amendments", tags=["amendments"])
 
 
 class DecisionRequest(BaseModel):
@@ -48,13 +46,13 @@ def _out(doc: AmendmentDocument) -> Dict[str, Any]:
     }
 
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_auth)])
 def list_amendments(db: Session = Depends(get_db)) -> List[Dict[str, Any]]:
     rows = db.query(AmendmentDocument).order_by(AmendmentDocument.id.desc()).all()
     return [_out(r) for r in rows]
 
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(require_auth)])
 def sync_status() -> Dict[str, Any]:
     s = get_settings()
     return {
@@ -64,7 +62,7 @@ def sync_status() -> Dict[str, Any]:
     }
 
 
-@router.post("/check")
+@router.post("/check", dependencies=[Depends(require_admin)])
 def check_now(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Fetch official sources now and stage anything new for review."""
     return service.run_check_and_record(db)
@@ -80,7 +78,7 @@ def approve_amendment(
     body: DecisionRequest = DecisionRequest(),
     db: Session = Depends(get_db),
     rag: RAGSystem = Depends(get_rag),
-    actor: Optional["User"] = Depends(require_auth),
+    actor: Optional["User"] = Depends(require_admin),
 ) -> Dict[str, Any]:
     if not rag.embeddings_ready:
         raise HTTPException(status_code=503, detail="Embeddings are not configured.")
@@ -102,7 +100,7 @@ def reject_amendment(
     doc_id: int,
     body: DecisionRequest = DecisionRequest(),
     db: Session = Depends(get_db),
-    actor: Optional["User"] = Depends(require_auth),
+    actor: Optional["User"] = Depends(require_admin),
 ) -> Dict[str, Any]:
     try:
         doc = service.reject(db, doc_id, _reviewer(actor), body.note)

@@ -276,7 +276,7 @@ def test_api_v2_export_report_sanitizes_filename():
     assert "\r" not in cd
     assert "\n" not in cd
     assert '"quote' not in cd
-    assert "LSGD_KBR_Audit_" in cd
+    assert "KBR_self_assessment_" in cd
     assert cd.endswith('.pdf"')
 
 
@@ -300,8 +300,10 @@ def test_api_v2_auth_enforced(monkeypatch):
     assert resp.status_code == 401
 
 
-def test_api_v2_persists_report():
-    """Evaluating compliance via /api/v2/evaluate persists to reports."""
+def test_api_v2_evaluate_does_not_save_reports():
+    """/api/v2/evaluate is the what-if path: it never adds to Reports."""
+    before = client.get("/api/reports")
+    assert before.status_code == 200
     eval_resp = client.post(
         "/api/v2/evaluate",
         json={
@@ -317,11 +319,11 @@ def test_api_v2_persists_report():
         },
     )
     assert eval_resp.status_code == 200
-    reports_resp = client.get("/api/reports")
-    assert reports_resp.status_code == 200
-    data = reports_resp.json()
-    assert len(data) > 0
-    assert any(r["source"] == "evaluate_v2" for r in data)
+    after = client.get("/api/reports")
+    assert after.status_code == 200
+    assert [r["report_id"] for r in after.json()] == [
+        r["report_id"] for r in before.json()
+    ]
 
 
 def test_statutory_critic_side_setback_concession_distinction():

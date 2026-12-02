@@ -12,6 +12,7 @@ import {
   askRulebook,
   ingestRules,
   uploadKbrDocument,
+  fetchMe,
   ANSWER_CONFIDENCE_META,
   SEARCH_MODES,
 } from '../data.js'
@@ -142,6 +143,16 @@ export default function Knowledge() {
 
   const uploadRef = useRef(null)
   const active = useRef(true)
+  // Re-indexing, uploading rule documents and amendment decisions are
+  // admin-only on the server; hide them only when it says this user is not one.
+  const [me, setMe] = useState(null)
+  const canManage = me?.is_admin !== false
+
+  useEffect(() => {
+    fetchMe().then((m) => {
+      if (active.current) setMe(m)
+    })
+  }, [])
 
   const refresh = useCallback(async () => {
     try {
@@ -252,13 +263,15 @@ export default function Knowledge() {
         title="KBR Knowledge Base"
         subtitle="Indexed statutory rulebook powering hybrid retrieval, cited answers and compliance reasoning"
         action={
-          <button
-            onClick={handleIngest}
-            disabled={ingesting}
-            className="bg-accent text-on-accent font-mono text-xs font-bold px-4 py-2 border border-ink hover:bg-accent-strong flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
-          >
-            <Icon name="upload-cloud" /> {ingesting ? 'INGESTING…' : 'RE-INDEX RULES'}
-          </button>
+          canManage ? (
+            <button
+              onClick={handleIngest}
+              disabled={ingesting}
+              className="bg-accent text-on-accent font-mono text-xs font-bold px-4 py-2 border border-ink hover:bg-accent-strong flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
+            >
+              <Icon name="upload-cloud" /> {ingesting ? 'INGESTING…' : 'RE-INDEX RULES'}
+            </button>
+          ) : null
         }
       />
 
@@ -395,21 +408,25 @@ export default function Knowledge() {
             <h3 className="text-xs font-bold text-ink tracking-widest uppercase flex items-center gap-2 mono">
               <span className="w-1.5 h-1.5 bg-accent inline-block" aria-hidden="true" /> Ingested Corpus Documents
             </h3>
-            <div>
-              <input
-                ref={uploadRef}
-                type="file"
-                accept=".pdf,.txt"
-                className="hidden"
-                onChange={handleUpload}
-              />
-              <button
-                onClick={() => uploadRef.current?.click()}
-                className="px-3 py-1.5 text-xs mono text-ink border border-line-strong hover:border-ink bg-inset flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Icon name="upload" /> + UPLOAD DOCUMENT
-              </button>
-            </div>
+            {canManage ? (
+              <div>
+                <input
+                  ref={uploadRef}
+                  type="file"
+                  accept=".pdf,.txt"
+                  className="hidden"
+                  onChange={handleUpload}
+                />
+                <button
+                  onClick={() => uploadRef.current?.click()}
+                  className="px-3 py-1.5 text-xs mono text-ink border border-line-strong hover:border-ink bg-inset flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Icon name="upload" /> + UPLOAD DOCUMENT
+                </button>
+              </div>
+            ) : (
+              <span className="text-[11px] mono text-ink-3">Only administrators can add rule documents.</span>
+            )}
           </div>
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Indexed KBR documents">
             <table className="w-full min-w-[760px] text-left border-collapse">
@@ -445,7 +462,7 @@ export default function Knowledge() {
         </div>
 
         {/* Official amendments awaiting review */}
-        <AmendmentsPanel onIndexed={refresh} />
+        <AmendmentsPanel onIndexed={refresh} canManage={canManage} />
 
         {/* Ingestion Progress */}
         {(ingesting || pct > 0) && (

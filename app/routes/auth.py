@@ -12,7 +12,10 @@ Environment (via ``app.config.Settings``):
 - ``TIME_OUT``       — access-token TTL in seconds (default ``3600``).
 - ``AUTH_REQUIRED``  — "true"/"1"/"yes" makes :func:`require_auth` enforce a token.
 - ``ADMIN_KEY``      — if set, ``POST /auth/register`` requires a matching
-  ``X-Admin-Key`` header. If unset, registration is open (self-service).
+  ``X-Admin-Key`` header. If unset, registration is open (self-service). The
+  same header also authorises the admin-only routes (see ``require_admin``).
+- ``ADMIN_EMAILS``   — comma-separated accounts that may use admin-only routes
+  (KBR upload, ingest/rebuild, amendment check/approve/reject).
 """
 
 from __future__ import annotations
@@ -95,6 +98,28 @@ def _admin_key() -> Optional[str]:
         if "ADMIN_KEY" in os.environ
         else get_settings().admin_key
     )
+
+
+def _admin_emails() -> frozenset:
+    """Lower-cased emails of administrators (``ADMIN_EMAILS``, comma separated)."""
+    import os
+
+    raw = (
+        os.environ["ADMIN_EMAILS"]
+        if "ADMIN_EMAILS" in os.environ
+        else get_settings().admin_emails
+    )
+    return frozenset(e.strip().lower() for e in (raw or "").split(",") if e.strip())
+
+
+def is_admin(user: Optional[User]) -> bool:
+    """Whether ``user`` may use admin-only routes.
+
+    Always true when ``AUTH_REQUIRED`` is off: every route is open then.
+    """
+    if not _auth_required():
+        return True
+    return user is not None and (user.email or "").strip().lower() in _admin_emails()
 
 
 def _totp_required() -> bool:
@@ -213,6 +238,46 @@ def register(
     )
 
 
+def _google_account(db: Session, profile: dict) -> User:
+    """The account for a verified Google profile.
+
+    An existing account with the same (verified) email is linked. A new account
+    is created only when registration is open to this email, the same policy as
+    ``POST /auth/register``: self-registration allowed, or the email is listed
+    in ``ADMIN_EMAILS``. Otherwise an administrator must create it first.
+    """
+    email = str(profile["email"]).strip().lower()
+    sub = profile["sub"]
+    user = _get_user_by_email(db, email)
+    if user is None:
+        if not (_self_registration_allowed() or email in _admin_emails()):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    "No account exists for this Google address. "
+                    "Ask an administrator to create one."
+                ),
+            )
+        import secrets
+
+        user = User(
+            user_id=new_id(),
+            email=email,
+            password=hash_password(secrets.token_urlsafe(32)),
+            auth_provider="google",
+            google_sub=sub,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    elif not user.google_sub:
+        user.google_sub = sub
+        if not user.auth_provider or user.auth_provider == "local":
+            user.auth_provider = "google"
+        db.commit()
+    return user
+
+
 @auth_router.post("/login", response_model=TokenResponse, operation_id="login")
 def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -306,29 +371,7 @@ async def google_callback(
             detail=str(exc),
         )
 
-    email = profile["email"]
-    sub = profile["sub"]
-
-    user = _get_user_by_email(db, email)
-    if not user:
-        import secrets
-
-        user = User(
-            user_id=new_id(),
-            email=email,
-            password=hash_password(secrets.token_urlsafe(32)),
-            auth_provider="google",
-            google_sub=sub,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    else:
-        if not user.google_sub:
-            user.google_sub = sub
-            if not user.auth_provider or user.auth_provider == "local":
-                user.auth_provider = "google"
-            db.commit()
+    user = _google_account(db, profile)
 
     if user.totp_enabled or _totp_required():
         setup_required = not bool(user.totp_enabled)
@@ -362,29 +405,7 @@ async def google_token(
             detail=str(exc),
         )
 
-    email = profile["email"]
-    sub = profile["sub"]
-
-    user = _get_user_by_email(db, email)
-    if not user:
-        import secrets
-
-        user = User(
-            user_id=new_id(),
-            email=email,
-            password=hash_password(secrets.token_urlsafe(32)),
-            auth_provider="google",
-            google_sub=sub,
-        )
-        db.add(user)
-        db.commit()
-        db.refresh(user)
-    else:
-        if not user.google_sub:
-            user.google_sub = sub
-            if not user.auth_provider or user.auth_provider == "local":
-                user.auth_provider = "google"
-            db.commit()
+    user = _google_account(db, profile)
 
     if user.totp_enabled or _totp_required():
         setup_required = not bool(user.totp_enabled)
@@ -453,6 +474,34 @@ def require_auth(
         return get_current_user(token=token, db=db)
     finally:
         db.close()
+
+
+def require_admin(
+    token: Optional[str] = Depends(oauth2_scheme),
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+) -> Optional[User]:
+    """Guard for routes that change the rule corpus, the index or amendments.
+
+    Open when ``AUTH_REQUIRED`` is off, like :func:`require_auth`. Otherwise the
+    request needs the ``X-Admin-Key`` header (scripts; returns None) or a
+    signed-in user whose email is in ``ADMIN_EMAILS`` (returns the user).
+    """
+    if not _auth_required():
+        return None
+    key = _admin_key()
+    if key and x_admin_key and hmac.compare_digest(x_admin_key, key):
+        return None
+    db: Session = next(get_db())
+    try:
+        user = get_current_user(token=token, db=db)
+    finally:
+        db.close()
+    if not is_admin(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This action needs an administrator account.",
+        )
+    return user
 
 
 # --- TOTP / 2FA endpoints ----------------------------------------------------
@@ -709,6 +758,7 @@ def read_me(current_user: User = Depends(get_current_user)) -> UserResponse:
         ),
         totp_enabled=bool(current_user.totp_enabled),
         auth_provider=getattr(current_user, "auth_provider", "local"),
+        is_admin=is_admin(current_user),
     )
 
 

@@ -40,37 +40,19 @@ class SetbackLookupRequest(BaseModel):
     is_small_plot: bool = Field(default=False)
 
 
-@router.post("/evaluate", response_model=ComplianceEvaluation)
-def evaluate_compliance(
-    facts: PlanFacts,
-    actor: Optional["User"] = Depends(require_auth),
-) -> ComplianceEvaluation:
-    """Run deterministic statutory compliance inequalities against plan facts.
+@router.post(
+    "/evaluate",
+    response_model=ComplianceEvaluation,
+    dependencies=[Depends(require_auth)],
+)
+def evaluate_compliance(facts: PlanFacts) -> ComplianceEvaluation:
+    """Run the deterministic checks (coverage, FSI, setbacks, parking) on plan facts.
 
-    Calculates exact coverage, FAR/FSI, setbacks, parking, and small-plot concessions
-    per KMBR/KPBR 2019 without LLM hallucinations.
+    Nothing is saved: the workbench calls this on every what-if change, so
+    persisting each call filled Reports with near-identical rows. Saved reports
+    come from the check endpoints.
     """
-    ev = evaluate_plan_facts(facts)
-    persist_payload = {
-        "summary": ev.summary_verdict,
-        "extracted_facts": [
-            f"{k}: {v}"
-            for k, v in facts.model_dump().items()
-            if not k.startswith("bounding_box")
-        ],
-        "violations": [v.model_dump() for v in ev.violations],
-        "retrieved_rules": [
-            {"rule_id": c, "source": "KBR 2019", "excerpt": c, "score": 1.0}
-            for c in ev.rule_citations
-        ],
-    }
-    _persist_report(
-        plan_text=f"Evaluated facts ({facts.occupancy.value} in {facts.jurisdiction.value})",
-        source="evaluate_v2",
-        result=persist_payload,
-        user_id=actor.user_id if actor is not None else None,
-    )
-    return ev
+    return evaluate_plan_facts(facts)
 
 
 @router.post("/rules/setbacks-lookup")
@@ -207,7 +189,7 @@ async def check_pdf_and_export_report(
     file: UploadFile = File(...),
     actor: Optional["User"] = Depends(require_auth),
 ) -> Response:
-    """Upload an architectural PDF plan and immediately download the formal LSGD Audit Certificate PDF."""
+    """Upload a PDF plan and download the advisory self-assessment report (not an LSGD document)."""
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400, detail="Uploaded file must be a PDF document."
@@ -258,7 +240,7 @@ async def check_pdf_and_export_report(
             content=pdf_bytes,
             media_type="application/pdf",
             headers={
-                "Content-Disposition": f'attachment; filename="LSGD_KBR_Audit_{safe_stem}.pdf"',
+                "Content-Disposition": f'attachment; filename="KBR_self_assessment_{safe_stem}.pdf"',
                 "Content-Type": "application/pdf",
             },
         )
@@ -280,7 +262,11 @@ def export_ksmart_payload(
     req: KSmartExportRequest,
     actor: Optional["User"] = Depends(require_auth),
 ) -> Dict[str, Any]:
-    """Generate standardized Kerala LSGD K-Smart / Sanketham e-Governance payload."""
+    """Structured JSON export of the self-assessment.
+
+    Not an official K-SMART / Sanketham schema and not an approval: a passing
+    self-check is reported as ``NO_ISSUES_FOUND``; the local body decides.
+    """
     f = req.facts
     ev = req.evaluation
     return {
@@ -291,9 +277,16 @@ def export_ksmart_payload(
             else "KMBR_2019",
             "jurisdiction_type": f.jurisdiction.value.upper(),
             "occupancy_classification": f"GROUP_{f.occupancy.value}",
+            "advisory": True,
+            "disclaimer": (
+                "Automated self-assessment for the checks listed. Not a permit, "
+                "approval or certificate; the local body decides on the application."
+            ),
         },
         "compliance_summary": {
-            "overall_status": "APPROVED" if ev.is_compliant else "REVISION_REQUIRED",
+            "overall_status": "NO_ISSUES_FOUND"
+            if ev.is_compliant
+            else "REVISION_REQUIRED",
             "total_violations_count": len(ev.violations),
             "ground_coverage_percent": ev.coverage_percent,
             "max_permissible_coverage_percent": ev.max_coverage_percent,

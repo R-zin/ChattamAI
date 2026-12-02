@@ -221,7 +221,9 @@ def test_candidates_include_year_probes(env):
 
 
 def test_known_sources_cover_every_in_force_amendment():
-    # KPBR 2019 and its 2020, 2023 and 2025 amendments; KMBR likewise.
+    # KPBR 2019 and its 2020, 2021 (self-certification), 2023 and 2025
+    # amendments; KMBR 2019 and its 2023 and 2025 amendments.
+    assert RULES_BASE + "2023SCP.pdf" in KNOWN_RULE_URLS
     for name in (
         "gz20191108_24872.pdf",
         "gz20201001_27700.pdf",
@@ -238,9 +240,15 @@ def test_known_sources_cover_every_in_force_amendment():
 def test_candidates_check_single_notifications_before_bundles(env):
     new = LSGD_GAZETTE_BASE + "gz20260802_1.pdf"
     urls = [c.url for c in candidate_urls(discovered=[new])]
-    first_bundle = min(urls.index(u) for u in urls if u.startswith(RULES_BASE))
+    first_bundle = urls.index(RULES_BASE + "2019_kpbr.pdf")
+    assert first_bundle == min(
+        urls.index(RULES_BASE + n)
+        for n in ("2019_kpbr.pdf", "2019_kmbr.pdf", "KBR2025.pdf")
+    )
     assert urls.index(LSGD_KPBR_2025) < first_bundle
     assert urls.index(new) < first_bundle
+    # a single notification hosted on Sanketham is not treated as a bundle
+    assert urls.index(RULES_BASE + "2023SCP.pdf") < first_bundle
 
 
 def test_feed_keeps_only_building_rule_notifications_since_2019():

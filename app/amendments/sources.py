@@ -19,6 +19,8 @@ Sources (verified against the live sites on 2026-12-02):
   ``KBR2025.pdf`` is the Municipality and the Panchayat amendments of October
   2025). They are checked after the single notifications so a bundle whose
   notifications are all known is recorded as covered instead of duplicated.
+  Sanketham also holds the only official copy found of the KPBR (Amendment)
+  Rules 2021 (self-certification, ``2023SCP.pdf``), which LSGD's feed lacks.
 
 Not usable as sources: ``compose.kerala.gov.in`` (the e-Gazette) serves PDFs
 only inside a browser session; ``sanchitha.ikm.in`` has no valid HTTPS; the
@@ -64,6 +66,7 @@ ALLOWED_HOSTS = frozenset(
 class KnownSource:
     url: str
     contents: str  # what the file holds, for operators and the audit trail
+    bundle: bool = False  # several notifications in one file: checked last
 
 
 # Order matters: single notifications first, bundles after them.
@@ -76,6 +79,12 @@ KNOWN_SOURCES = (
     KnownSource(
         LSGD_GAZETTE_BASE + "gz20201001_27700.pdf",
         "KPBR (Amendment) Rules 2020, G.O.(P) 56/2020/LSGD, S.R.O. 638/2020",
+    ),
+    KnownSource(
+        RULES_BASE + "2023SCP.pdf",
+        "KPBR (Amendment) Rules 2021, G.O.(Ms.) 120/2021/LSGD, S.R.O. 482/2021 "
+        "(self-certification for low-risk buildings, Rules 19A-19F; not on the "
+        "LSGD feed)",
     ),
     KnownSource(
         LSGD_GAZETTE_BASE + "gz20230119_33861.pdf",
@@ -104,15 +113,18 @@ KNOWN_SOURCES = (
     KnownSource(
         RULES_BASE + "2019_kpbr.pdf",
         "Bundle: KPBR (Amendment) Rules 2020 + KPBR 2019",
+        bundle=True,
     ),
     KnownSource(
         RULES_BASE + "2019_kmbr.pdf",
         "Bundle: KMBR (Amendment) Rules 2020 (G.O.(P) 57/2020; the only official "
         "copy found) + KMBR 2019",
+        bundle=True,
     ),
     KnownSource(
         RULES_BASE + "KBR2025.pdf",
         "Bundle: KMBR + KPBR (Amendment) Rules 2025 (G.O.(P) 53 and 54/2025)",
+        bundle=True,
     ),
 )
 KNOWN_RULE_URLS = tuple(s.url for s in KNOWN_SOURCES)
@@ -194,8 +206,8 @@ def candidate_urls(
             out.append(Candidate(url, required))
             seen.add(url)
 
-    singles = [u for u in KNOWN_RULE_URLS if not u.startswith(RULES_BASE)]
-    bundles = [u for u in KNOWN_RULE_URLS if u.startswith(RULES_BASE)]
+    singles = [s.url for s in KNOWN_SOURCES if not s.bundle]
+    bundles = [s.url for s in KNOWN_SOURCES if s.bundle]
     for url in singles:
         add(url, True)
     for url in discovered:

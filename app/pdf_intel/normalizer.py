@@ -145,6 +145,19 @@ def build_plan_facts_from_pdf(
 
     jurisdiction = merged.get("jurisdiction") or Jurisdiction.PANCHAYAT
     occupancy = merged.get("occupancy") or OccupancyGroup.A1_RESIDENTIAL
+    total_floor = merged.get("total_floor_area_sqm")
+    if total_floor is not None and float(total_floor) > built_up:
+        # Total floor area is the built-up area less exclusions; a larger value
+        # means one of the two was misread. Leave it unknown (the engine asks).
+        logger.warning(
+            "Ignoring total floor area %s m2 above built-up area %s m2",
+            total_floor,
+            built_up,
+        )
+        total_floor = None
+    category = merged.get("panchayat_category")
+    if Jurisdiction(jurisdiction) != Jurisdiction.PANCHAYAT:
+        category = None
 
     return PlanFacts(
         jurisdiction=jurisdiction,
@@ -160,5 +173,8 @@ def build_plan_facts_from_pdf(
         side_setback_1_m=side_sb1,
         side_setback_2_m=side_sb2,
         parking_slots_provided=parking,
+        total_floor_area_sqm=float(total_floor) if total_floor is not None else None,
+        dwelling_units=merged.get("dwelling_units"),
+        panchayat_category=category,
         source_pdf_page=merged.get("source_pdf_page", 1),
     )

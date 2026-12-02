@@ -30,7 +30,10 @@ Return ONLY a valid JSON object matching this schema:
   "occupancy": "A1" or other valid Chapter IV group,
   "plot_area_sqm": <float, total plot area in square metres>,
   "ground_coverage_sqm": <float, plinth / ground coverage area in square metres>,
-  "built_up_area_sqm": <float, total built-up / gross floor area in square metres>,
+  "built_up_area_sqm": <float, total built-up area (all floors) in square metres>,
+  "total_floor_area_sqm": <float or null, "total floor area" if the drawing states it separately from the built-up area>,
+  "panchayat_category": "I" or "II" or null (Village Panchayat category, if stated),
+  "dwelling_units": <int or null, number of dwelling units / flats, if stated>,
   "building_height_m": <float, total building height in metres from ground to terrace floor>,
   "number_of_floors": <int, total number of floors>,
   "road_width_m": <float, width of abutting access road in metres>,
@@ -45,7 +48,8 @@ Rules:
 1. All areas must be converted to square metres (sqm). If in cents, multiply by 40.47. If in sqft, divide by 10.764.
 2. All setbacks and heights must be in metres (m). If in feet/inches, convert to metres (1 ft = 0.3048 m).
 3. If ground coverage is specified as a percentage, multiply by plot_area_sqm.
-4. Output raw JSON only. Do not wrap in markdown or add conversational filler.
+4. Use null for anything the drawing does not state; never estimate it.
+5. Output raw JSON only. Do not wrap in markdown or add conversational filler.
 """
 
 NEMOTRON_VL_EXTRACTION_PROMPT = "Extract all architectural schedule parameters and site plan setbacks from this drawing into JSON."
@@ -174,6 +178,18 @@ def _convert_dict_to_plan_facts(
 
         jurisdiction = _normalize_jurisdiction(data.get("jurisdiction"))
         occupancy = _normalize_occupancy(data.get("occupancy"))
+        total_floor = data.get("total_floor_area_sqm")
+        total_floor = float(total_floor) if total_floor else None
+        if total_floor is not None and total_floor > built_up:
+            total_floor = None
+        category = str(data.get("panchayat_category") or "").strip().upper()
+        category = (
+            category
+            if category in ("I", "II") and jurisdiction == Jurisdiction.PANCHAYAT
+            else None
+        )
+        units = data.get("dwelling_units")
+        units = int(units) if units else None
 
         return PlanFacts(
             jurisdiction=jurisdiction,
@@ -189,6 +205,9 @@ def _convert_dict_to_plan_facts(
             side_setback_1_m=side_sb1,
             side_setback_2_m=side_sb2,
             parking_slots_provided=max(0, parking),
+            total_floor_area_sqm=total_floor,
+            panchayat_category=category,
+            dwelling_units=units,
             source_pdf_page=source_page,
             bounding_boxes=data.get("bounding_boxes"),
         )

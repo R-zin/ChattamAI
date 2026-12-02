@@ -33,6 +33,7 @@ def test_plan_facts() -> PlanFacts:
         side_setback_1_m=1.5,
         side_setback_2_m=1.2,
         parking_slots_provided=1,
+        dwelling_units=1,
     )
 
 
@@ -56,6 +57,8 @@ def test_generate_compliance_pdf_report_bytes(test_plan_facts: PlanFacts):
     assert "SELF-ASSESSMENT (ADVISORY)" in text
     assert "Not a permit, approval or certificate" in text
     assert "NO ISSUES FOUND" in text
+    assert "KPBR 2019 as amended to 2025-10-29" in text
+    assert "G.O.(P) No.54/2025/LSGD" in text
     # It must never pass itself off as a government document or approval.
     for banned in (
         "GOVERNMENT OF KERALA",
@@ -64,7 +67,7 @@ def test_generate_compliance_pdf_report_bytes(test_plan_facts: PlanFacts):
         "LSGD Verification Officer",
         "Assistant Engineer",
         "permit issuance",
-        "FULLY COMPLIANT",
+        "COMPLIANT",
     ):
         assert banned not in text, banned
     doc.close()
@@ -76,12 +79,12 @@ def test_pdf_report_with_violations():
         jurisdiction=Jurisdiction.MUNICIPALITY,
         occupancy=OccupancyGroup.A1_RESIDENTIAL,
         plot_area_sqm=200.0,
-        ground_coverage_sqm=160.0,  # 80% coverage -> violates 65% limit
+        ground_coverage_sqm=160.0,  # 80% coverage -> above the 65% limit
         built_up_area_sqm=220.0,
         building_height_m=8.0,
         number_of_floors=2,
         road_width_m=4.0,
-        front_setback_m=2.2,  # violates 3.0m
+        front_setback_m=1.5,  # below the 1.8 m minimum (Table 4 row 1)
         rear_setback_m=1.8,
         side_setback_1_m=1.4,
         side_setback_2_m=1.1,
@@ -93,8 +96,8 @@ def test_pdf_report_with_violations():
     remediations = [
         {
             "parameter": "Front Setback",
-            "deficit_summary": "Short by 0.8m",
-            "action": "Recede front porch wall by 0.8m to satisfy Rule 25.",
+            "deficit_summary": "Short by 0.3 m",
+            "action": "Move the front wall back by 0.3 m so the yard meets Table 4 (Rule 26).",
         }
     ]
 
@@ -106,8 +109,24 @@ def test_pdf_report_with_violations():
     )
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     text = doc[0].get_text("text")
-    assert "NON-COMPLIANT" in text
-    assert "ACTIONABLE ARCHITECTURAL REMEDIATION" in text
+    assert "2 ISSUES FOUND" in text
+    assert "ISSUE" in text and "COMPLIANT" not in text
+    assert "SUGGESTED CHANGES" in text
+    assert "KMBR 2019 as amended to 2025-10-29" in text
+    doc.close()
+
+
+def test_pdf_report_lists_missing_information(test_plan_facts: PlanFacts):
+    facts = test_plan_facts.model_copy(update={"dwelling_units": None})
+    evaluation = evaluate_plan_facts(facts)
+    assert evaluation.status == "incomplete"
+    pdf_bytes = generate_compliance_pdf_report_v2(facts=facts, evaluation=evaluation)
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    text = "".join(page.get_text("text") for page in doc)
+    assert "INCOMPLETE - 1 CHECK NEEDS MORE INFORMATION" in text
+    assert "NEEDS INPUT" in text
+    assert "number of dwelling units" in text
+    assert "?" not in text.replace("(?", "")  # symbols are spelt out, not dropped
     doc.close()
 
 

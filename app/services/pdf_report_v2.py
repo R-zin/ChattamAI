@@ -1,21 +1,42 @@
-"""Official LSGD Compliance Audit Report Generator (V2).
+"""Advisory KBR self-assessment PDF (V2).
 
-Generates self-contained, publication-ready PDF audit reports for building
-plans evaluated under the Kerala Municipality Building Rules (KMBR 2019) and
-Kerala Panchayat Building Rules (KPBR 2019).
+Renders the symbolic engine's checks (app/rules) for a plan evaluated under
+the Kerala Panchayat / Municipality Building Rules, 2019 as amended. It is the
+applicant's own pre-check, never a government document or an approval.
 """
 
 from __future__ import annotations
 
 import re
+import textwrap
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from app.rules.models import ComplianceEvaluation, PlanFacts
+
+from app.rules.evaluator import FACT_LABELS
+from app.rules.models import ComplianceEvaluation, PlanFacts, RuleCheck
+
+# The built-in PDF fonts are Latin-1 only; spell out the few symbols the
+# engine's text uses instead of printing "?".
+_ASCII = str.maketrans(
+    {
+        "²": "2",
+        "≥": ">=",
+        "≤": "<=",
+        "–": "-",
+        "—": "-",
+        "‘": "'",
+        "’": "'",
+        "“": '"',
+        "”": '"',
+        "×": "x",
+    }
+)
 
 
 def _escape_pdf_str(text: str) -> str:
     if not text:
         return ""
+    text = text.translate(_ASCII)
     text = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     return re.sub(r"[^\x20-\x7E]", "?", text)
 
@@ -171,6 +192,43 @@ class PDFReportCanvas:
         return b"".join(pdf_parts)
 
 
+STATUS_LABELS = {
+    "pass": ("PASS", (0.1, 0.5, 0.2)),
+    "fail": ("ISSUE", (0.8, 0.1, 0.1)),
+    "needs_input": ("NEEDS INPUT", (0.75, 0.45, 0.0)),
+    "not_applicable": ("N/A", (0.4, 0.4, 0.4)),
+}
+
+
+def _number(value: Optional[float], unit: str) -> str:
+    if value is None:
+        return "-"
+    if unit in ("slots", "floors"):
+        return f"{int(round(value))} {unit}"
+    if unit == "ratio":
+        return f"{value:.2f}"
+    if unit == "%":
+        return f"{value:.2f} %"
+    return f"{value:g} {unit}".strip()
+
+
+def _requirement(check: RuleCheck) -> str:
+    if check.status == "not_applicable":
+        return "Does not apply"
+    if check.required_value is None:
+        return "See note"
+    word = "Max" if check.comparison == "max" else "Min"
+    return f"{word} {_number(check.required_value, check.unit)}"
+
+
+def _wrapped(c: "PDFReportCanvas", text: str, x: float, width: int, **style) -> None:
+    """Draw ``text`` wrapped below the current position (baseline 8 pt down)."""
+    for line in textwrap.wrap(text, width=width):
+        c.ensure_space(11)
+        c.draw_text(line, x, c.y - 8, **style)
+        c.y -= 10
+
+
 def generate_compliance_pdf_report_v2(
     facts: PlanFacts,
     evaluation: ComplianceEvaluation,
@@ -186,6 +244,7 @@ def generate_compliance_pdf_report_v2(
     c = PDFReportCanvas()
     m = c.margin
     cw = c.content_width
+    status = evaluation.status or ("pass" if evaluation.is_compliant else "fail")
 
     # Header bar (neutral; not styled after any government document)
     c.draw_rect(m, c.y - 45, cw, 45, 0.15, 0.20, 0.27, fill=True)
@@ -214,17 +273,21 @@ def generate_compliance_pdf_report_v2(
     # Metadata block
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     c.draw_text(f"Submission: {document_title}", m, c.y, font="F2", size=10)
-    c.draw_text(f"Audit Date: {now_str}", m + cw - 160, c.y, font="F1", size=9)
+    c.draw_text(f"Checked: {now_str}", m + cw - 160, c.y, font="F1", size=9)
     c.y -= 14
+    rules = evaluation.rules_version or (
+        "KPBR 2019" if facts.jurisdiction.value == "panchayat" else "KMBR 2019"
+    )
     c.draw_text(
-        f"Jurisdiction: {facts.jurisdiction.value.upper()} ({'KPBR 2019' if facts.jurisdiction.value == 'panchayat' else 'KMBR 2019'})",
+        f"Jurisdiction: {facts.jurisdiction.value.upper()} - {rules}",
         m,
         c.y,
         font="F1",
         size=9,
     )
     c.draw_text(
-        f"Occupancy Classification: Group {facts.occupancy.value}",
+        f"Occupancy: Group {facts.occupancy.value}"
+        + (f" ({facts.occupancy_subtype.value})" if facts.occupancy_subtype else ""),
         m + cw - 160,
         c.y,
         font="F1",
@@ -232,182 +295,96 @@ def generate_compliance_pdf_report_v2(
     )
     c.y -= 18
 
-    # Big Verdict Banner
-    is_ok = evaluation.is_compliant
-    if is_ok:
-        c.draw_rect(m, c.y - 32, cw, 32, 0.10, 0.55, 0.25, fill=True)
-        c.draw_text(
-            "RESULT: NO ISSUES FOUND IN THE CHECKS RUN",
-            m + 15,
-            c.y - 20,
-            font="F2",
-            size=11,
-            r=1,
-            g=1,
-            b=1,
-        )
+    # Result banner
+    v_count = len(evaluation.violations)
+    if status == "pass":
+        banner, colour = "RESULT: NO ISSUES FOUND IN THE CHECKS RUN", (0.10, 0.55, 0.25)
+    elif status == "fail":
+        banner = f"RESULT: {v_count} ISSUE{'S' if v_count != 1 else ''} FOUND - REVISE BEFORE APPLYING"
+        colour = (0.75, 0.15, 0.15)
     else:
-        c.draw_rect(m, c.y - 32, cw, 32, 0.75, 0.15, 0.15, fill=True)
-        v_count = len(evaluation.violations)
-        c.draw_text(
-            f"RESULT: {v_count} ISSUE{'S' if v_count > 1 else ''} FOUND - REVISE BEFORE APPLYING",
-            m + 15,
-            c.y - 20,
-            font="F2",
-            size=11,
-            r=1,
-            g=1,
-            b=1,
-        )
+        waiting = sum(1 for ch in evaluation.checks if ch.status == "needs_input")
+        banner = f"RESULT: INCOMPLETE - {waiting} CHECK{'S' if waiting != 1 else ''} NEED{'S' if waiting == 1 else ''} MORE INFORMATION"
+        colour = (0.70, 0.42, 0.0)
+    c.draw_rect(m, c.y - 32, cw, 32, *colour, fill=True)
+    c.draw_text(banner, m + 15, c.y - 20, font="F2", size=11, r=1, g=1, b=1)
     c.y -= 44
 
-    # Parameter Scorecard Table
-    c.draw_text("1. STATUTORY PARAMETER AUDIT SCORECARD", m, c.y, font="F2", size=10)
+    # Scorecard
+    c.draw_text("1. CHECKS RUN", m, c.y, font="F2", size=10)
     c.y -= 14
-
-    # Table Header
     c.draw_rect(m, c.y - 18, cw, 18, 0.92, 0.93, 0.95, fill=True)
-    c.draw_text("Parameter", m + 6, c.y - 13, font="F2", size=8.5)
-    c.draw_text("Plan Value", m + 150, c.y - 13, font="F2", size=8.5)
-    c.draw_text("Rule Requirement", m + 230, c.y - 13, font="F2", size=8.5)
-    c.draw_text("Deficit", m + 350, c.y - 13, font="F2", size=8.5)
-    c.draw_text("Status", m + 440, c.y - 13, font="F2", size=8.5)
+    c.draw_text("Check", m + 6, c.y - 13, font="F2", size=8.5)
+    c.draw_text("Plan", m + 175, c.y - 13, font="F2", size=8.5)
+    c.draw_text("Requirement", m + 260, c.y - 13, font="F2", size=8.5)
+    c.draw_text("Status", m + 360, c.y - 13, font="F2", size=8.5)
+    c.draw_text("Shortfall", m + 445, c.y - 13, font="F2", size=8.5)
     c.y -= 20
 
-    # Build rows
-    violations_by_param = {v.parameter: v for v in evaluation.violations}
-    cents_approx = round(facts.plot_area_sqm / 40.4686, 2)
-
-    table_data = [
-        (
-            "Plot Area",
-            f"{facts.plot_area_sqm:.1f} m² ({cents_approx} ct)",
-            "Base measurement",
-            "-",
-            "Pass",
-        ),
-        (
-            "Ground Coverage",
-            f"{evaluation.coverage_percent:.1f}%",
-            f"Max {evaluation.max_coverage_percent:.1f}%",
-            f"{violations_by_param['Ground Coverage'].deficit:.1f}%"
-            if "Ground Coverage" in violations_by_param
-            else "-",
-            "FAIL" if "Ground Coverage" in violations_by_param else "Pass",
-        ),
-        (
-            "Floor Space Index (FAR)",
-            f"{evaluation.fsi_actual:.2f}",
-            f"Max {evaluation.max_fsi_permitted:.2f}",
-            f"{violations_by_param['Floor Space Index (FAR/FSI)'].deficit:.2f}"
-            if "Floor Space Index (FAR/FSI)" in violations_by_param
-            else "-",
-            "FAIL" if "Floor Space Index (FAR/FSI)" in violations_by_param else "Pass",
-        ),
-        (
-            "Building Height / Floors",
-            f"{facts.building_height_m:.1f}m ({facts.number_of_floors} fl)",
-            "Height category baseline",
-            "-",
-            "Pass",
-        ),
-        (
-            "Abutting Road Width",
-            f"{facts.road_width_m:.1f} m",
-            "Min access threshold",
-            "-",
-            "Pass",
-        ),
-        (
-            "Front Setback",
-            f"{facts.front_setback_m:.2f} m",
-            f"Min {violations_by_param['Front Setback'].required_value if 'Front Setback' in violations_by_param else facts.front_setback_m:.2f} m",
-            f"-{violations_by_param['Front Setback'].deficit:.2f} m"
-            if "Front Setback" in violations_by_param
-            else "-",
-            "FAIL" if "Front Setback" in violations_by_param else "Pass",
-        ),
-        (
-            "Rear Setback",
-            f"{facts.rear_setback_m:.2f} m",
-            f"Min {violations_by_param['Rear Setback'].required_value if 'Rear Setback' in violations_by_param else facts.rear_setback_m:.2f} m",
-            f"-{violations_by_param['Rear Setback'].deficit:.2f} m"
-            if "Rear Setback" in violations_by_param
-            else "-",
-            "FAIL" if "Rear Setback" in violations_by_param else "Pass",
-        ),
-        (
-            "Side Setback 1",
-            f"{facts.side_setback_1_m:.2f} m",
-            f"Min {violations_by_param['Side Setback 1'].required_value if 'Side Setback 1' in violations_by_param else facts.side_setback_1_m:.2f} m",
-            f"-{violations_by_param['Side Setback 1'].deficit:.2f} m"
-            if "Side Setback 1" in violations_by_param
-            else "-",
-            "FAIL" if "Side Setback 1" in violations_by_param else "Pass",
-        ),
-        (
-            "Side Setback 2",
-            f"{facts.side_setback_2_m:.2f} m",
-            f"Min {violations_by_param['Side Setback 2'].required_value if 'Side Setback 2' in violations_by_param else facts.side_setback_2_m:.2f} m",
-            f"-{violations_by_param['Side Setback 2'].deficit:.2f} m"
-            if "Side Setback 2" in violations_by_param
-            else "-",
-            "FAIL" if "Side Setback 2" in violations_by_param else "Pass",
-        ),
-        (
-            "Car Parking Slots",
-            f"{facts.parking_slots_provided} slot(s)",
-            f"Min {evaluation.parking_required} slot(s)",
-            f"-{violations_by_param['Car Parking Slots'].deficit:.0f}"
-            if "Car Parking Slots" in violations_by_param
-            else "-",
-            "FAIL" if "Car Parking Slots" in violations_by_param else "Pass",
-        ),
-    ]
-
-    for idx, (param, plan_val, req_val, deficit, status) in enumerate(table_data):
+    deficits = {v.parameter: v.deficit for v in evaluation.violations}
+    for idx, check in enumerate(evaluation.checks):
         c.ensure_space(16)
         bg = (0.97, 0.98, 0.99) if idx % 2 == 0 else (1.0, 1.0, 1.0)
         c.draw_rect(m, c.y - 15, cw, 15, *bg, fill=True)
-        c.draw_text(param, m + 6, c.y - 11, font="F1", size=8)
-        c.draw_text(plan_val, m + 150, c.y - 11, font="F1", size=8)
-        c.draw_text(req_val, m + 230, c.y - 11, font="F1", size=8)
-        c.draw_text(deficit, m + 350, c.y - 11, font="F1", size=8)
-        if status == "FAIL":
+        label, (r, g, b) = STATUS_LABELS[check.status]
+        c.draw_text(check.parameter, m + 6, c.y - 11, font="F1", size=8)
+        c.draw_text(_number(check.actual_value, check.unit), m + 175, c.y - 11, size=8)
+        c.draw_text(_requirement(check), m + 260, c.y - 11, size=8)
+        c.draw_text(label, m + 360, c.y - 11, font="F2", size=8, r=r, g=g, b=b)
+        if check.parameter in deficits and check.status == "fail":
             c.draw_text(
-                "NON-COMPLIANT",
-                m + 440,
+                _number(deficits[check.parameter], check.unit),
+                m + 445,
                 c.y - 11,
-                font="F2",
                 size=8,
-                r=0.8,
-                g=0.1,
-                b=0.1,
-            )
-        else:
-            c.draw_text(
-                "COMPLIANT", m + 440, c.y - 11, font="F2", size=8, r=0.1, g=0.5, b=0.2
             )
         c.y -= 16
+        explain = check.status in ("fail", "needs_input") or (
+            check.status == "pass" and check.required_value is None
+        )
+        if explain and check.detail:
+            _wrapped(
+                c, check.detail, m + 14, 110, font="F1", size=7, r=0.3, g=0.3, b=0.3
+            )
+            c.y -= 3
+    if not evaluation.checks:
+        for v in evaluation.violations:
+            c.ensure_space(14)
+            c.draw_text(f"  {v.parameter}: {v.description}", m + 6, c.y, size=8)
+            c.y -= 13
+    c.y -= 10
 
-    c.y -= 12
+    section = 2
+    if evaluation.missing_facts:
+        c.ensure_space(40)
+        c.draw_text(
+            f"{section}. INFORMATION NEEDED TO FINISH THE CHECK",
+            m,
+            c.y,
+            font="F2",
+            size=10,
+        )
+        section += 1
+        c.y -= 14
+        for fact in evaluation.missing_facts:
+            c.ensure_space(13)
+            c.draw_text(f"  - {FACT_LABELS.get(fact, fact)}", m + 6, c.y, size=8.5)
+            c.y -= 12
+        c.y -= 8
 
-    # Concessions Section
+    # Provisions applied
     c.ensure_space(45)
-    c.draw_text(
-        "2. STATUTORY CONCESSIONS & RELAXATIONS APPLIED", m, c.y, font="F2", size=10
-    )
+    c.draw_text(f"{section}. PROVISIONS APPLIED", m, c.y, font="F2", size=10)
+    section += 1
     c.y -= 14
     if evaluation.applied_concessions:
         for conc in evaluation.applied_concessions:
-            c.ensure_space(14)
-            c.draw_text(
-                f"  [x] {conc}", m + 6, c.y, font="F1", size=8.5, r=0.1, g=0.45, b=0.2
+            _wrapped(
+                c, f"[x] {conc}", m + 6, 105, font="F1", size=8.5, r=0.1, g=0.45, b=0.2
             )
-            c.y -= 13
     else:
         c.draw_text(
-            "  Standard regulatory provisions applied (no statutory concessions claimed).",
+            "  General limits applied (no relaxation used).",
             m + 6,
             c.y,
             font="F1",
@@ -416,27 +393,31 @@ def generate_compliance_pdf_report_v2(
             g=0.4,
             b=0.4,
         )
-        c.y -= 14
-
+        c.y -= 12
+    for item in evaluation.concessions_eligible:
+        _wrapped(
+            c,
+            f"May also apply: {item}",
+            m + 6,
+            105,
+            font="F1",
+            size=8,
+            r=0.3,
+            g=0.3,
+            b=0.3,
+        )
     c.y -= 10
 
-    # Remediation Section
+    # Remediation
     if remediations:
-        import textwrap
-
         c.ensure_space(50)
-        c.draw_text(
-            "3. ACTIONABLE ARCHITECTURAL REMEDIATION MEASURES",
-            m,
-            c.y,
-            font="F2",
-            size=10,
-        )
+        c.draw_text(f"{section}. SUGGESTED CHANGES", m, c.y, font="F2", size=10)
+        section += 1
         c.y -= 14
-        for idx, r in enumerate(remediations, start=1):
+        for idx, rem in enumerate(remediations, start=1):
             c.ensure_space(32)
             c.draw_text(
-                f"  {idx}. {r['parameter']}: {r['deficit_summary']}",
+                f"  {idx}. {rem['parameter']}: {rem['deficit_summary']}",
                 m + 6,
                 c.y,
                 font="F2",
@@ -446,60 +427,51 @@ def generate_compliance_pdf_report_v2(
                 b=0.1,
             )
             c.y -= 12
-            action_lines = textwrap.wrap(r["action"], width=95)
-            for line_idx, line in enumerate(action_lines):
+            for line_idx, line in enumerate(textwrap.wrap(rem["action"], width=95)):
                 c.ensure_space(14)
                 prefix = "Action: " if line_idx == 0 else "        "
                 c.draw_text(
-                    f"     {prefix}{line}",
-                    m + 14,
-                    c.y,
-                    font="F1",
-                    size=8,
-                    r=0.2,
-                    g=0.2,
-                    b=0.2,
+                    f"     {prefix}{line}", m + 14, c.y, size=8, r=0.2, g=0.2, b=0.2
                 )
                 c.y -= 11
             c.y -= 4
+        c.y -= 8
 
+    # Sources and scope
+    c.ensure_space(45)
+    c.draw_text(
+        f"{section}. RULES USED AND WHAT WAS NOT CHECKED", m, c.y, font="F2", size=10
+    )
+    c.y -= 14
+    for cite in evaluation.rule_citations:
+        _wrapped(c, cite, m + 6, 110, font="F1", size=7.5, r=0.2, g=0.2, b=0.2)
+    c.y -= 4
+    for item in evaluation.not_checked:
+        _wrapped(
+            c,
+            f"Not checked: {item}",
+            m + 6,
+            110,
+            font="F1",
+            size=7.5,
+            r=0.4,
+            g=0.4,
+            b=0.4,
+        )
     c.y -= 12
 
-    # Bilingual Malayalam / LSGD Note
+    # Advisory note
     c.ensure_space(45)
     c.draw_rect(m, c.y - 30, cw, 30, 0.94, 0.96, 0.98, fill=True)
     c.draw_text(
-        "ADVISORY NOTE",
-        m + 10,
-        c.y - 12,
-        font="F2",
-        size=8.5,
-        r=0.1,
-        g=0.2,
-        b=0.4,
+        "ADVISORY NOTE", m + 10, c.y - 12, font="F2", size=8.5, r=0.1, g=0.2, b=0.4
     )
-    if is_ok:
-        c.draw_text(
-            "No issues found for the rules this tool checks. The local body decides on the permit.",
-            m + 10,
-            c.y - 23,
-            font="F1",
-            size=7.8,
-            r=0.2,
-            g=0.2,
-            b=0.2,
-        )
-    else:
-        c.draw_text(
-            "Revise the items listed above and check again before applying for a permit.",
-            m + 10,
-            c.y - 23,
-            font="F1",
-            size=7.8,
-            r=0.7,
-            g=0.1,
-            b=0.1,
-        )
+    note = {
+        "pass": "No issues found for the rules this tool checks. The local body decides on the permit.",
+        "fail": "Revise the items listed above and check again before applying for a permit.",
+        "incomplete": "Add the missing information and check again; the local body decides on the permit.",
+    }[status]
+    c.draw_text(note, m + 10, c.y - 23, font="F1", size=7.8, r=0.2, g=0.2, b=0.2)
     c.y -= 44
 
     # Applicant-side sign-off only: the licensee who prepared the plan. No

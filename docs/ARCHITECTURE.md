@@ -198,6 +198,8 @@ Where a developer hooks in. Bold = the primary ones.
 | Add a regulated topic or synonym | Extend `TOPICS` / `_SYNONYM_RULES` (fact pattern, canonical query, evidence pattern) | `app/rag/lexicon.py` |
 | Change how rules are retrieved | `RuleRetriever` + `RetrievalConfig`; inject via `Context.retriever` | `app/rag/retrieval.py` |
 | Recognise another heading style | Add a pattern + branch in `split_sections()` | `app/rag/structure.py` |
+| Change a rule value (KPBR / KMBR) | Edit `app/rules/data/kbr_rules.json` with the gazette page cited, run `python scripts/refresh_gazette_fixture.py` if a new page is cited, then `pytest tests/test_rule_data.py` | `app/rules/data/kbr_rules.json` |
+| Add a symbolic check | New function returning an `Outcome` per scenario, registered in `evaluate_plan_facts` | `app/rules/evaluator.py` |
 | Measure a retrieval change | Add cases to `tests/fixtures/retrieval_golden.json`, run `python scripts/eval_retrieval.py -v` | `scripts/eval_retrieval.py` |
 | Tune behavior without code | `Settings` env fields (chunk size, caches, `top_k`, `min_score`, `ocr_enabled`, `auth_required`, keys) | `app/config.py:24` |
 | Write offline tests | `FakeEmbeddingProvider`, `FakeLLM`, `build_rag_system()`, `app_client` fixture | `tests/conftest.py:57`, `:130`, `:224`, `:252` |
@@ -228,6 +230,13 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/rag/llm.py` | LLM clients (`ClaudeClient`, `OpenRouter`) behind the `complete()` seam, timeout/retries |
 | `app/rag/prompts.py` | `SYSTEM_*` prompts + `format_rules_for_prompt` / `build_analyze_user` |
 | `app/rag/ocr.py` | Opt-in OCR (Tesseract via Pillow/PyMuPDF) + text normalisation |
+| `app/rules/data/kbr_rules.json` | Every KPBR / KMBR value the symbolic engine uses (Tables 4, 6, 9, 10, Rule 26(4)/(6), Rule 50, low-risk), each with its gazette notification, page and quote |
+| `app/rules/rulebook.py` | Read-only access to the rule data (`rulebook_for()`, `Rulebook.yard_row()`, `coverage_fsi()`, `cite()`) |
+| `app/rules/evaluator.py` | `evaluate_plan_facts()`: coverage, FSI, yards (minimum and average, height increment, Rule 26(4) reductions), parking, small plots; enumerates unknown category/subtype and returns pass / fail / needs_input per check |
+| `app/rules/models.py` | `PlanFacts` (validated plan facts), `RuleCheck`, `RuleViolation`, `ComplianceEvaluation` (`status` pass / fail / incomplete) |
+| `app/routes/rag_v2.py` | `/api/v2/*`: evaluate (what-if), setbacks lookup, rule tables, PDF check / report export, JSON export |
+| `app/services/pdf_report_v2.py` | Advisory self-assessment PDF built from the engine's checks |
+| `scripts/refresh_gazette_fixture.py` | Saves the text of every cited gazette page to `tests/fixtures/gazette_rule_pages.json` |
 | `app/services/database.py` | SQLAlchemy `engine` / `SessionLocal` / `Base` |
 | `app/services/database_init.py` | `init_db()` / `init_db_safe()` table creation at boot |
 | `app/services/dbmodel.py` | `User` / `UserSession` ORM, bcrypt hashing, JWT create/decode |

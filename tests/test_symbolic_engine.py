@@ -1,243 +1,543 @@
-"""Unit tests for the Deterministic Symbolic Compliance Engine (KMBR / KPBR 2019)."""
+"""Symbolic KPBR / KMBR engine (app/rules) and the /api/v2 routes.
 
+Expected values below are worked out by hand from the gazette tables
+(G.O.(P) No.54/2025/LSGD for panchayats, No.53/2025/LSGD for municipalities);
+tests/test_rule_data.py checks the data file against the gazette text itself.
+"""
+
+from typing import Dict
+
+import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
 from app.main import app
-from app.rules.concessions import evaluate_concessions
 from app.rules.evaluator import evaluate_plan_facts
-from app.rules.models import (
-    Jurisdiction,
-    OccupancyGroup,
-    PlanFacts,
-)
-from app.rules.tables_far import get_coverage_and_far
-from app.rules.tables_parking import calculate_required_parking
-from app.rules.tables_setbacks import calculate_required_setbacks
+from app.rules.models import ComplianceEvaluation, PlanFacts, RuleCheck
 
 client = TestClient(app)
 
+HOUSE = dict(
+    jurisdiction="panchayat",
+    occupancy="A1",
+    plot_area_sqm=250.0,
+    built_up_area_sqm=180.0,
+    ground_coverage_sqm=100.0,
+    building_height_m=8.0,
+    number_of_floors=2,
+    road_width_m=4.0,
+    front_setback_m=3.2,
+    rear_setback_m=1.6,
+    side_setback_1_m=1.1,
+    side_setback_2_m=1.0,
+    dwelling_units=1,
+)
 
-def test_standard_compliant_residential_plan():
-    """A standard compliant G+1 residential house in Kerala."""
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.PANCHAYAT,
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
-        plot_area_sqm=300.0,
-        ground_coverage_sqm=120.0,  # 40% (max 70% in panchayat)
-        built_up_area_sqm=220.0,  # FAR = 0.73 (max 2.75)
-        building_height_m=7.5,
-        number_of_floors=2,
-        road_width_m=4.5,
-        front_setback_m=3.5,  # req 3.0m
-        rear_setback_m=2.0,  # req 1.5m
-        side_setback_1_m=1.5,  # req 1.2m
-        side_setback_2_m=1.2,  # req 1.0m
-        parking_slots_provided=1,  # req 1 slot for 220 sqm
+
+def evaluate(**overrides) -> ComplianceEvaluation:
+    facts = dict(HOUSE)
+    facts.update(overrides)
+    return evaluate_plan_facts(PlanFacts(**facts))
+
+
+def checks(ev: ComplianceEvaluation) -> Dict[str, RuleCheck]:
+    return {c.id: c for c in ev.checks}
+
+
+# -- overall ------------------------------------------------------------------------------
+def test_house_that_meets_every_limit_passes_with_sourced_citations():
+    ev = evaluate()
+    assert ev.status == "pass" and ev.is_compliant
+    assert ev.violations == [] and ev.missing_facts == []
+    assert ev.rules_version == "KPBR 2019 as amended to 2025-10-29"
+    assert ev.summary_verdict.startswith("No issues found in the 6 checks run")
+    by_id = checks(ev)
+    assert by_id["parking"].status == "not_applicable"  # one house is not an apartment
+    assert "G.O.(P) No.54/2025/LSGD p.43-44" in by_id["coverage"].rule_reference
+    assert "Table 4" in by_id["front_yard"].rule_reference
+    for check in ev.checks:
+        assert check.sources, check.id
+        assert all(s.url.startswith("https://") for s in check.sources)
+    assert any("Rule 23" in item for item in ev.not_checked)
+
+
+def test_verdict_never_claims_approval():
+    for ev in (
+        evaluate(),
+        evaluate(ground_coverage_sqm=200.0),
+        evaluate(dwelling_units=None),
+    ):
+        text = ev.summary_verdict.lower()
+        assert (
+            "approved" not in text and "certif" not in text and "compliant" not in text
+        )
+
+
+def test_status_is_incomplete_when_a_needed_fact_is_missing():
+    ev = evaluate(dwelling_units=None)
+    assert ev.status == "incomplete" and not ev.is_compliant
+    assert ev.violations == []
+    assert ev.missing_facts == ["dwelling_units"]
+    assert checks(ev)["parking"].status == "needs_input"
+    assert ev.summary_verdict.startswith("Incomplete: 1 check needs more information")
+
+
+# -- coverage (Table 6) ---------------------------------------------------------------------
+def test_coverage_above_both_category_limits_fails_without_the_category():
+    ev = evaluate(ground_coverage_sqm=170.0)  # 68 %: above 65 (Cat I) and 60 (Cat II)
+    cov = checks(ev)["coverage"]
+    assert cov.status == "fail" and ev.status == "fail"
+    assert [v.parameter for v in ev.violations] == ["Ground Coverage"]
+    assert (
+        "Category I panchayat" in cov.detail and "Category II panchayat" in cov.detail
     )
-    result = evaluate_plan_facts(facts)
-    assert result.is_compliant is True
-    assert len(result.violations) == 0
-    assert "Fully Compliant" in result.summary_verdict
-    assert result.coverage_percent == 40.0
-    assert result.fsi_actual == 0.73
-    assert result.parking_required == 1
 
 
-def test_coverage_violation():
-    """Plan where ground coverage exceeds permissible limit."""
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.MUNICIPALITY,  # Max 65% for municipality A1
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
+def test_coverage_between_category_limits_needs_the_category():
+    ev = evaluate(ground_coverage_sqm=155.0)  # 62 %
+    cov = checks(ev)["coverage"]
+    assert cov.status == "needs_input"
+    assert cov.missing_facts == ["panchayat_category"]
+    assert (
+        checks(evaluate(ground_coverage_sqm=155.0, panchayat_category="I"))[
+            "coverage"
+        ].status
+        == "pass"
+    )
+    cat2 = checks(evaluate(ground_coverage_sqm=155.0, panchayat_category="II"))[
+        "coverage"
+    ]
+    assert cat2.status == "fail" and cat2.required_value == 60
+
+
+def test_municipality_has_a_single_coverage_limit():
+    ev = evaluate(jurisdiction="municipality", ground_coverage_sqm=165.0)  # 66 %
+    cov = checks(ev)["coverage"]
+    assert cov.status == "fail" and cov.required_value == 65
+    assert ev.rules_version == "KMBR 2019 as amended to 2025-10-29"
+    assert "G.O.(P) No.53/2025/LSGD" in cov.rule_reference
+    assert any("G.O.(P) No.37/2026/LSGD" in item for item in ev.not_checked)
+
+
+def test_worship_buildings_have_fifty_percent_coverage():
+    ev = evaluate(
+        occupancy="D",
+        occupancy_subtype="worship",
+        panchayat_category="I",
+        plot_area_sqm=1000.0,
+        built_up_area_sqm=450.0,
+        ground_coverage_sqm=450.0,  # 45 %: above the 40 % D row, within 50 % for worship
+        front_setback_m=6.0,
+        rear_setback_m=2.0,
+        side_setback_1_m=2.0,
+        side_setback_2_m=2.0,
+        parking_slots_provided=30,
+    )
+    cov = checks(ev)["coverage"]
+    assert cov.status == "pass" and cov.required_value == 50
+    assert any(s.rule == "27(2)(iii)" for s in cov.sources)
+
+
+# -- FSI (Table 6) ----------------------------------------------------------------------------
+def test_fsi_uses_total_floor_area_and_reports_the_fee_tier():
+    ev = evaluate(
+        panchayat_category="I",
         plot_area_sqm=200.0,
-        ground_coverage_sqm=150.0,  # 75% coverage -> exceeds 65%
-        built_up_area_sqm=200.0,
-        building_height_m=7.0,
-        number_of_floors=2,
-        road_width_m=5.0,
+        built_up_area_sqm=760.0,
+        total_floor_area_sqm=700.0,  # FSI 3.5: above 3 (no fee), within 4 (fee)
+        ground_coverage_sqm=120.0,
+        building_height_m=13.0,
+        number_of_floors=4,
         front_setback_m=3.5,
         rear_setback_m=2.0,
         side_setback_1_m=1.5,
-        side_setback_2_m=1.2,
-        parking_slots_provided=1,
+        side_setback_2_m=1.5,
     )
-    result = evaluate_plan_facts(facts)
-    assert result.is_compliant is False
-    cov_violations = [v for v in result.violations if v.parameter == "Ground Coverage"]
-    assert len(cov_violations) == 1
-    assert cov_violations[0].actual_value == 75.0
-    assert cov_violations[0].required_value == 65.0
-    assert cov_violations[0].deficit == 10.0
+    fsi = checks(ev)["fsi"]
+    assert fsi.status == "pass" and fsi.actual_value == 3.5 and fsi.required_value == 4
+    assert any("Rs 5000 per m²" in n for n in fsi.notes)
+    assert ev.fsi_basis == "total_floor_area"
+    assert (ev.base_fsi, ev.max_fsi_permitted) == (3, 4)
 
 
-def test_far_limit_violation_and_road_width_constraint():
-    """Plan exceeding permissible FAR, especially on narrow access roads."""
-    # Narrow road (< 3.0m) restricts FAR to max 1.50
-    max_cov, base_far, max_far, _ = get_coverage_and_far(
-        OccupancyGroup.A1_RESIDENTIAL,
-        road_width_m=2.5,
-        jurisdiction=Jurisdiction.MUNICIPALITY,
-    )
-    assert max_far <= 1.50
-
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.MUNICIPALITY,
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
+def test_fsi_above_the_fee_tier_fails():
+    ev = evaluate(
+        panchayat_category="II",  # Category II A1: 2.5, no fee tier
         plot_area_sqm=200.0,
-        ground_coverage_sqm=80.0,
-        built_up_area_sqm=400.0,  # FAR = 2.0 (exceeds 1.50 limit for 2.5m road)
-        building_height_m=9.0,
+        built_up_area_sqm=600.0,
+        total_floor_area_sqm=560.0,  # 2.8
+        ground_coverage_sqm=110.0,
+        building_height_m=10.0,
         number_of_floors=3,
-        road_width_m=2.5,
-        front_setback_m=3.2,
-        rear_setback_m=1.8,
-        side_setback_1_m=1.5,
-        side_setback_2_m=1.2,
-        parking_slots_provided=2,
     )
-    result = evaluate_plan_facts(facts)
-    assert result.is_compliant is False
-    far_violations = [v for v in result.violations if "FAR" in v.parameter]
-    assert len(far_violations) == 1
-    assert far_violations[0].actual_value == 2.0
-    assert far_violations[0].required_value == 1.5
+    fsi = checks(ev)["fsi"]
+    assert fsi.status == "fail" and fsi.required_value == 2.5
+    assert any(v.parameter.startswith("Floor Space Index") for v in ev.violations)
 
 
-def test_setback_scaling_by_height():
-    """Verify height categories: <=10m, 10-16m, and high-rise >16m."""
-    # Category 1: <= 10m
-    s1 = calculate_required_setbacks(8.0, 5.0, OccupancyGroup.A1_RESIDENTIAL)
-    assert s1["front"] == 3.00
-    assert s1["rear"] == 1.50
-    assert s1["side_1"] == 1.20
-    assert s1["side_2"] == 1.00
-
-    # Category 2: 10m - 16m
-    s2 = calculate_required_setbacks(14.0, 5.0, OccupancyGroup.A1_RESIDENTIAL)
-    assert s2["front"] == 4.00
-    assert s2["rear"] == 2.00
-    assert s2["side_1"] == 1.50
-    assert s2["side_2"] == 1.50
-
-    # Category 3: > 16m (e.g. 19m = 16m + 3m -> step adder 0.5m)
-    s3 = calculate_required_setbacks(19.0, 7.0, OccupancyGroup.A1_RESIDENTIAL)
-    assert s3["front"] == 5.50
-    assert s3["rear"] == 3.50
-    assert s3["side_1"] == 2.50
-    assert s3["side_2"] == 2.50
-
-
-def test_chapter_vi_small_plot_concession():
-    """Small plots (<= 125 m² / ~3 cents) qualify for relaxed setbacks under Chapter VI / Rule 27."""
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.PANCHAYAT,
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
-        plot_area_sqm=100.0,  # <= 125 sqm triggers small-plot concession
-        ground_coverage_sqm=65.0,  # 65% (within 75% small plot limit)
-        built_up_area_sqm=110.0,  # <= 150 sqm -> 0 parking required
-        building_height_m=6.5,
-        number_of_floors=2,
-        road_width_m=3.0,
-        front_setback_m=2.0,  # Standard is 3.0m (would fail!), but concession is 1.8m -> PASSES!
-        rear_setback_m=1.2,  # Standard is 1.5m (would fail!), but concession is 1.0m -> PASSES!
-        side_setback_1_m=1.0,  # Concession is 0.9m -> PASSES!
-        side_setback_2_m=0.7,  # Concession is 0.6m -> PASSES!
-        parking_slots_provided=0,
+def test_fsi_without_total_floor_area_is_bounded_by_built_up_area():
+    over = evaluate(
+        panchayat_category="II",
+        plot_area_sqm=200.0,
+        built_up_area_sqm=560.0,  # 2.8 on built-up area; total floor area may be lower
+        ground_coverage_sqm=110.0,
+        building_height_m=10.0,
+        number_of_floors=3,
     )
-    eligible, applied = evaluate_concessions(facts)
-    assert any("Small Plot" in c for c in eligible)
-    assert any("Front Setback relaxed" in a for a in applied)
-    assert any("Rear Setback relaxed" in a for a in applied)
-
-    result = evaluate_plan_facts(facts)
-    # The plan would have failed with standard rules, but passes cleanly with concessions!
-    assert result.is_compliant is True
-    assert len(result.violations) == 0
-    assert len(result.applied_concessions) >= 2
+    fsi = checks(over)["fsi"]
+    assert fsi.status == "needs_input"
+    assert fsi.missing_facts == ["total_floor_area_sqm"]
+    assert over.fsi_basis == "built_up_area"
+    under = checks(evaluate(panchayat_category="II"))["fsi"]  # 0.72 on built-up area
+    assert under.status == "pass"
 
 
-def test_commercial_parking_rules():
-    """Mercantile Group F requires 1 slot per 60 sqm."""
-    # 240 sqm commercial requires 240 / 60 = 4 slots
-    req = calculate_required_parking(OccupancyGroup.F_MERCANTILE, 240.0)
-    assert req == 4
+def test_road_width_does_not_change_the_fsi_limit():
+    narrow = evaluate(panchayat_category="I", road_width_m=3.0)
+    wide = evaluate(panchayat_category="I", road_width_m=12.0)
+    assert narrow.max_fsi_permitted == wide.max_fsi_permitted == 4
 
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.MUNICIPALITY,
-        occupancy=OccupancyGroup.F_MERCANTILE,
-        plot_area_sqm=500.0,
-        ground_coverage_sqm=200.0,
-        built_up_area_sqm=240.0,
-        building_height_m=8.0,
-        number_of_floors=2,
-        road_width_m=7.0,
-        front_setback_m=5.0,  # Commercial requires 4.5m
-        rear_setback_m=2.5,
-        side_setback_1_m=2.0,
-        side_setback_2_m=2.0,
-        parking_slots_provided=2,  # Provided 2, but requires 4!
+
+def test_it_parks_get_fsi_7_and_70_percent_coverage():
+    ev = evaluate(
+        jurisdiction="municipality",
+        occupancy="E",
+        occupancy_subtype="it_park",
+        plot_area_sqm=2000.0,
+        built_up_area_sqm=12000.0,
+        total_floor_area_sqm=12000.0,  # FSI 6
+        ground_coverage_sqm=1350.0,  # 67.5 %
+        building_height_m=40.0,
+        number_of_floors=10,
+        front_setback_m=12.0,
+        rear_setback_m=8.0,
+        side_setback_1_m=8.0,
+        side_setback_2_m=8.0,
+        parking_slots_provided=120,
     )
-    result = evaluate_plan_facts(facts)
-    assert result.is_compliant is False
-    parking_violation = [
-        v for v in result.violations if v.parameter == "Car Parking Slots"
-    ]
-    assert len(parking_violation) == 1
-    assert parking_violation[0].actual_value == 2.0
-    assert parking_violation[0].required_value == 4.0
-    assert parking_violation[0].deficit == 2.0
+    by_id = checks(ev)
+    assert by_id["coverage"].status == "pass" and by_id["coverage"].required_value == 70
+    assert by_id["fsi"].status == "pass" and by_id["fsi"].required_value == 7
+    assert by_id["parking"].required_value == 120  # one space per 100 m²
 
 
-def test_api_v2_evaluate_endpoint():
-    """Test POST /api/v2/evaluate endpoint."""
-    payload = {
-        "jurisdiction": "panchayat",
-        "occupancy": "A1",
-        "plot_area_sqm": 250.0,
-        "built_up_area_sqm": 180.0,
-        "ground_coverage_sqm": 100.0,
-        "building_height_m": 8.0,
-        "number_of_floors": 2,
-        "road_width_m": 4.0,
-        "front_setback_m": 2.2,  # Deficit: req is 3.0m
-        "rear_setback_m": 1.6,  # req is 1.5m -> OK
-        "side_setback_1_m": 1.3,  # req is 1.2m -> OK
-        "side_setback_2_m": 1.1,  # req is 1.0m -> OK
-        "parking_slots_provided": 1,
-    }
-    resp = client.post("/api/v2/evaluate", json=payload)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["is_compliant"] is False
-    assert len(data["violations"]) == 1
-    assert data["violations"][0]["parameter"] == "Front Setback"
-    assert data["violations"][0]["deficit"] == 0.8
-    assert data["coverage_percent"] == 40.0
-
-
-def test_api_v2_lookup_endpoints():
-    """Test lookup endpoints for setbacks and statutory tables."""
+# -- yards (Table 4, Rule 26) -------------------------------------------------------------------
+def test_yards_rise_by_half_a_metre_per_three_metres_above_ten():
     resp = client.post(
         "/api/v2/rules/setbacks-lookup",
         json={
-            "building_height_m": 12.0,
-            "road_width_m": 5.0,
             "occupancy": "A1",
-            "is_small_plot": False,
+            "building_height_m": 16.0,  # 6 m above 10 m -> 2 steps -> +1.0 m
+            "built_up_area_sqm": 900.0,
+            "plot_area_sqm": 400.0,
         },
     )
     assert resp.status_code == 200
     data = resp.json()
-    assert data["required_setbacks_m"]["front"] == 4.00
-    assert data["required_setbacks_m"]["rear"] == 2.00
+    assert data["table_4_row"] == 1
+    assert data["required_yards"] == {
+        "front": {"minimum_m": 2.8, "average_m": 4.0},
+        "rear": {"minimum_m": 2.0, "average_m": 2.5},
+        "side": {"minimum_m": 2.0, "average_m": 2.0},
+    }
+    assert "G.O.(P) No.54/2025/LSGD" in data["citation"]
 
-    tables_resp = client.get("/api/v2/rules/tables")
-    assert tables_resp.status_code == 200
-    tables = tables_resp.json()
-    assert "table_4_coverage_far" in tables
-    assert tables["table_4_coverage_far"]["A1"]["max_coverage_pct"] == 65.0
+
+def test_height_increment_stops_when_the_minimum_reaches_16_m():
+    resp = client.post(
+        "/api/v2/rules/setbacks-lookup",
+        json={
+            "occupancy": "J",
+            "building_height_m": 70.0,
+            "built_up_area_sqm": 5000.0,
+            "plot_area_sqm": 4000.0,
+        },
+    )
+    front = resp.json()["required_yards"]["front"]
+    assert front == {"minimum_m": 16.0, "average_m": 16.0}  # 10.5 + 5.5 (cap)
+
+
+def test_lookup_without_a_matching_row_is_422():
+    resp = client.post(
+        "/api/v2/rules/setbacks-lookup",
+        json={
+            "occupancy": "G3",
+            "occupancy_subtype": "livestock_birds",
+            "building_height_m": 5.0,
+            "built_up_area_sqm": 80.0,  # Table 4 starts above 100 m² for bird farms
+            "plot_area_sqm": 1000.0,
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_front_yard_below_the_minimum_fails_with_deficit():
+    ev = evaluate(front_setback_m=1.5)  # row 1 minimum 1.8 m
+    front = checks(ev)["front_yard"]
+    assert front.status == "fail" and front.required_value == 1.8
+    (violation,) = ev.violations
+    assert violation.parameter == "Front Setback"
+    assert violation.deficit == 0.3 and violation.severity == "medium"
+
+
+def test_average_yard_is_needed_when_only_the_minimum_is_met():
+    ev = evaluate(front_setback_m=2.2)  # meets 1.8 minimum; average must be 3.0
+    front = checks(ev)["front_yard"]
+    assert front.status == "needs_input"
+    assert front.missing_facts == ["front_setback_avg_m"]
+    assert (
+        checks(evaluate(front_setback_m=2.2, front_setback_avg_m=3.1))[
+            "front_yard"
+        ].status
+        == "pass"
+    )
+    short = checks(evaluate(front_setback_m=2.2, front_setback_avg_m=2.6))["front_yard"]
+    assert (
+        short.status == "fail"
+        and short.actual_value == 2.6
+        and short.required_value == 3.0
+    )
+
+
+def test_one_side_yard_may_drop_to_half_a_metre_without_openings():
+    ev = evaluate(side_setback_1_m=0.6)
+    side = checks(ev)["side_yard_1"]
+    assert side.status == "needs_input"
+    assert side.missing_facts == ["yards_without_openings"]
+
+    ev = evaluate(side_setback_1_m=0.6, yards_without_openings=["side_1"])
+    side = checks(ev)["side_yard_1"]
+    assert side.status == "pass" and side.required_value == 0.5
+    assert any("26(4)" in a for a in ev.applied_concessions)
+
+    ev = evaluate(side_setback_1_m=0.6, yards_without_openings=["side_2"])
+    assert checks(ev)["side_yard_1"].status == "fail"
+
+
+def test_only_one_side_yard_may_be_reduced():
+    ev = evaluate(
+        side_setback_1_m=0.6,
+        side_setback_2_m=0.7,
+        yards_without_openings=["side_1", "side_2"],
+    )
+    by_id = checks(ev)
+    assert by_id["side_yard_1"].status == "pass"  # the narrower side is reduced
+    assert by_id["side_yard_2"].status == "fail"
+    assert "Only one side yard" in by_id["side_yard_2"].detail
+
+
+def test_small_house_may_abut_the_boundary_with_written_consent():
+    kwargs = dict(side_setback_1_m=0.0, yards_without_openings=["side_1"])
+    assert checks(evaluate(**kwargs))["side_yard_1"].missing_facts == [
+        "adjoining_owner_consent"
+    ]
+    assert (
+        checks(evaluate(adjoining_owner_consent=True, **kwargs))["side_yard_1"].status
+        == "pass"
+    )
+    assert (
+        checks(evaluate(adjoining_owner_consent=False, **kwargs))["side_yard_1"].status
+        == "fail"
+    )
+    # Over 8 m the abutting proviso does not apply.
+    tall = checks(
+        evaluate(building_height_m=9.0, adjoining_owner_consent=True, **kwargs)
+    )
+    assert tall["side_yard_1"].status == "fail"
+
+
+# -- small plots (Rule 50) -------------------------------------------------------------------------
+def test_small_plots_skip_coverage_fsi_and_parking_but_limit_floors_and_height():
+    ev = evaluate(
+        plot_area_sqm=110.0,
+        built_up_area_sqm=190.0,
+        ground_coverage_sqm=95.0,  # 86 %: coverage does not apply
+        number_of_floors=4,
+        building_height_m=11.0,
+        front_setback_m=1.2,
+        rear_setback_m=1.0,
+        side_setback_1_m=0.6,
+        side_setback_2_m=0.6,
+        dwelling_units=None,
+    )
+    by_id = checks(ev)
+    for cid in ("coverage", "fsi", "parking"):
+        assert by_id[cid].status == "not_applicable", cid
+    assert by_id["small_plot_floors"].status == "fail"
+    assert by_id["small_plot_height"].status == "fail"
+    # Table 4 row 2 (1.2 m), plus 0.5 m for the height above 10 m (Rule 26(6)).
+    assert by_id["front_yard"].required_value == 1.7
+    assert any("r.50" in e for e in ev.concessions_eligible)
+    assert all(v.concession_applied == "Small plots (Rule 50)" for v in ev.violations)
+
+
+# -- parking (Rule 29, Tables 9-10) ------------------------------------------------------------------
+def test_apartment_parking_by_unit_size_plus_visitors():
+    # Table 9: 0.5 + 0.5 + 1 + 1.5 = 3.5 -> 4; 15 % visitors -> +1 -> 5
+    kwargs = dict(
+        dwelling_units=4,
+        dwelling_unit_floor_areas_sqm=[70.0, 70.0, 100.0, 200.0],
+    )
+    assert (
+        checks(evaluate(parking_slots_provided=4, **kwargs))["parking"].status == "fail"
+    )
+    park = checks(evaluate(parking_slots_provided=5, **kwargs))["parking"]
+    assert park.status == "pass" and park.required_value == 5
+
+
+def test_apartment_parking_bounds_without_unit_areas():
+    # 4 units need 2 + 1 = 3 (all small) to 8 + 2 = 10 (all large).
+    assert (
+        checks(evaluate(dwelling_units=4, parking_slots_provided=2))["parking"].status
+        == "fail"
+    )
+    mid = checks(evaluate(dwelling_units=4, parking_slots_provided=5))["parking"]
+    assert mid.status == "needs_input"
+    assert mid.missing_facts == ["dwelling_unit_floor_areas_sqm"]
+    assert (
+        checks(evaluate(dwelling_units=4, parking_slots_provided=10))["parking"].status
+        == "pass"
+    )
+
+
+def test_two_dwelling_units_are_not_an_apartment():
+    park = checks(evaluate(dwelling_units=2))["parking"]
+    assert park.status == "not_applicable"
+
+
+SHOP = dict(
+    jurisdiction="municipality",
+    occupancy="F",
+    plot_area_sqm=400.0,
+    ground_coverage_sqm=200.0,
+    building_height_m=10.0,
+    number_of_floors=3,
+    front_setback_m=3.5,
+    rear_setback_m=1.6,
+    side_setback_1_m=1.1,
+    side_setback_2_m=1.1,
+    dwelling_units=None,
+)
+
+
+@pytest.mark.parametrize(
+    "tfa,required",
+    [
+        (90.0, 0),  # Group F up to 90 m² needs none
+        (600.0, 7),  # 600 / 90 = 6.67
+        (1500.0, 19),  # 1170 / 90 + 330 / 60 = 18.5
+    ],
+)
+def test_commercial_parking_from_table_10(tfa, required):
+    ev = evaluate(
+        **{
+            **SHOP,
+            "built_up_area_sqm": tfa,
+            "total_floor_area_sqm": tfa,
+            "parking_slots_provided": required,
+        }
+    )
+    park = checks(ev)["parking"]
+    if required == 0:
+        assert park.status == "not_applicable"
+    else:
+        assert park.status == "pass" and park.required_value == required
+        short = evaluate(
+            **{
+                **SHOP,
+                "built_up_area_sqm": tfa,
+                "total_floor_area_sqm": tfa,
+                "parking_slots_provided": required - 1,
+            }
+        )
+        assert checks(short)["parking"].status == "fail"
+
+
+def test_commercial_parking_shortfall_needs_total_floor_area():
+    ev = evaluate(**{**SHOP, "built_up_area_sqm": 600.0, "parking_slots_provided": 5})
+    park = checks(ev)["parking"]
+    assert park.status == "needs_input" and park.missing_facts == [
+        "total_floor_area_sqm"
+    ]
+
+
+def test_unknown_subtype_is_asked_for_only_when_it_changes_the_verdict():
+    school_or_college = dict(
+        occupancy="B",
+        panchayat_category="I",
+        plot_area_sqm=1000.0,
+        built_up_area_sqm=900.0,
+        total_floor_area_sqm=900.0,
+        ground_coverage_sqm=300.0,  # 30 %: within both B rows
+        building_height_m=10.0,
+        number_of_floors=3,
+        front_setback_m=6.0,
+        rear_setback_m=3.0,
+        side_setback_1_m=2.0,
+        side_setback_2_m=2.0,
+        dwelling_units=None,
+    )
+    ev = evaluate(parking_slots_provided=4, **school_or_college)  # school 3, college 8
+    by_id = checks(ev)
+    assert by_id["coverage"].status == "pass"
+    assert by_id["parking"].status == "needs_input"
+    assert by_id["parking"].missing_facts == ["occupancy_subtype"]
+    ev = evaluate(
+        parking_slots_provided=4, occupancy_subtype="school", **school_or_college
+    )
+    assert checks(ev)["parking"].status == "pass"
+
+
+# -- low-risk and validation ---------------------------------------------------------------------
+def test_low_risk_route_is_listed_for_small_houses():
+    assert any("2(1)(bna)" in e for e in evaluate().concessions_eligible)
+    big = evaluate(built_up_area_sqm=320.0, total_floor_area_sqm=300.0)
+    assert not any("2(1)(bna)" in e for e in big.concessions_eligible)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"occupancy_subtype": "it_park"},  # not an A1 subtype
+        {"total_floor_area_sqm": 200.0},  # above the 180 m² built-up area
+        {"front_setback_avg_m": 3.0},  # below the 3.2 m narrowest distance
+        {"dwelling_units": 2, "dwelling_unit_floor_areas_sqm": [80.0]},
+    ],
+)
+def test_inconsistent_facts_are_rejected(overrides):
+    with pytest.raises(ValidationError):
+        evaluate(**overrides)
+
+
+# -- API ------------------------------------------------------------------------------------------
+def test_api_v2_evaluate_endpoint():
+    payload = dict(HOUSE, front_setback_m=1.5, parking_slots_provided=1)
+    resp = client.post("/api/v2/evaluate", json=payload)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "fail" and data["is_compliant"] is False
+    assert [v["parameter"] for v in data["violations"]] == ["Front Setback"]
+    assert data["violations"][0]["deficit"] == 0.3
+    assert data["coverage_percent"] == 40.0
+    assert {c["id"] for c in data["checks"]} >= {
+        "coverage",
+        "fsi",
+        "front_yard",
+        "parking",
+    }
+
+
+def test_api_v2_rule_tables_are_the_sourced_data():
+    resp = client.get("/api/v2/rules/tables")
+    assert resp.status_code == 200
+    tables = resp.json()
+    kpbr = tables["rulebooks"]["kpbr"]
+    a1 = next(r for r in kpbr["coverage_fsi"]["rows"] if r["occupancy"] == "A1")
+    assert a1["coverage"] == {"I": 65, "II": 60}
+    assert kpbr["coverage_fsi"]["source"]["doc"] == "kpbr_2025"
 
 
 def test_api_v2_upload_size_limit_exceeded():
-    """Verify that uploads exceeding 25MB return HTTP 413."""
     from app.routes.rag_v2 import MAX_UPLOAD_SIZE
 
     oversized = b"%" + b"0" * (MAX_UPLOAD_SIZE + 10)
@@ -250,7 +550,6 @@ def test_api_v2_upload_size_limit_exceeded():
 
 
 def test_api_v2_export_report_sanitizes_filename():
-    """Verify filename sanitization prevents header injection in export endpoint."""
     import fitz
 
     doc = fitz.open()
@@ -281,22 +580,8 @@ def test_api_v2_export_report_sanitizes_filename():
 
 
 def test_api_v2_auth_enforced(monkeypatch):
-    """When AUTH_REQUIRED is set, V2 routes require a bearer token."""
     monkeypatch.setenv("AUTH_REQUIRED", "true")
-    resp = client.post(
-        "/api/v2/evaluate",
-        json={
-            "plot_area_sqm": 200.0,
-            "built_up_area_sqm": 150.0,
-            "ground_coverage_sqm": 80.0,
-            "building_height_m": 7.0,
-            "road_width_m": 4.0,
-            "front_setback_m": 3.0,
-            "rear_setback_m": 1.5,
-            "side_setback_1_m": 1.2,
-            "side_setback_2_m": 1.0,
-        },
-    )
+    resp = client.post("/api/v2/evaluate", json=HOUSE)
     assert resp.status_code == 401
 
 
@@ -304,21 +589,7 @@ def test_api_v2_evaluate_does_not_save_reports():
     """/api/v2/evaluate is the what-if path: it never adds to Reports."""
     before = client.get("/api/reports")
     assert before.status_code == 200
-    eval_resp = client.post(
-        "/api/v2/evaluate",
-        json={
-            "plot_area_sqm": 200.0,
-            "built_up_area_sqm": 150.0,
-            "ground_coverage_sqm": 80.0,
-            "building_height_m": 7.0,
-            "road_width_m": 4.0,
-            "front_setback_m": 3.0,
-            "rear_setback_m": 1.5,
-            "side_setback_1_m": 1.2,
-            "side_setback_2_m": 1.0,
-        },
-    )
-    assert eval_resp.status_code == 200
+    assert client.post("/api/v2/evaluate", json=HOUSE).status_code == 200
     after = client.get("/api/reports")
     assert after.status_code == 200
     assert [r["report_id"] for r in after.json()] == [
@@ -326,50 +597,24 @@ def test_api_v2_evaluate_does_not_save_reports():
     ]
 
 
-def test_statutory_critic_side_setback_concession_distinction():
-    """Verify that statutory critic does not falsely exonerate Side Setback 1 if < 0.9m."""
-    from app.rag.agents.statutory_critic import critique_violations
-    from app.rules.models import RuleViolation
+def test_ksmart_export_reports_incomplete_checks():
+    facts = dict(HOUSE, dwelling_units=None)
+    ev = evaluate_plan_facts(PlanFacts(**facts))
+    resp = client.post(
+        "/api/v2/reports/ksmart",
+        json={"facts": facts, "evaluation": ev.model_dump()},
+    )
+    assert resp.status_code == 200
+    summary = resp.json()["compliance_summary"]
+    assert summary["overall_status"] == "INCOMPLETE"
+    assert summary["checks_needing_input"] == ["parking"]
 
-    facts = PlanFacts(
-        jurisdiction=Jurisdiction.PANCHAYAT,
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
-        plot_area_sqm=100.0,  # small plot
-        ground_coverage_sqm=50.0,
-        built_up_area_sqm=80.0,
-        building_height_m=6.0,
-        road_width_m=3.0,
-        front_setback_m=2.0,
-        rear_setback_m=1.2,
-        side_setback_1_m=0.70,  # Below 0.90m concession threshold
-        side_setback_2_m=0.70,  # Above 0.60m concession threshold
-    )
-    v1 = RuleViolation(
-        rule_reference="Rule 25(3)",
-        parameter="Side Setback 1",
-        severity="medium",
-        actual_value=0.70,
-        required_value=1.20,
-        unit="m",
-        deficit=0.50,
-        description="Side 1 is 0.7m",
-        statutory_clause="Rule 25(3)",
-    )
-    v2 = RuleViolation(
-        rule_reference="Rule 25(3)",
-        parameter="Side Setback 2",
-        severity="medium",
-        actual_value=0.70,
-        required_value=1.00,
-        unit="m",
-        deficit=0.30,
-        description="Side 2 is 0.7m",
-        statutory_clause="Rule 25(3)",
-    )
-    critic = critique_violations(facts, [v1, v2])
-    # Side Setback 2 (0.7m >= 0.6m) is exonerated under Rule 27(3)
-    # Side Setback 1 (0.7m < 0.9m) must remain active
-    assert any(
-        x["parameter"] == "Side Setback 2" for x in critic["exonerated_violations"]
-    )
-    assert any(v.parameter == "Side Setback 1" for v in critic["active_violations"])
+
+def test_statutory_critic_passes_the_engine_findings_through():
+    from app.rag.agents.statutory_critic import critique_violations
+
+    ev = evaluate(front_setback_m=1.5)
+    critic = critique_violations(ev.violations, ev.model_dump())
+    assert critic["active_violations"] == ev.violations
+    assert critic["exonerated_violations"] == []
+    assert critic["status"] == "fail" and critic["is_compliant"] is False

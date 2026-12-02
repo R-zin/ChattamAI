@@ -4,11 +4,12 @@ Scans pages of architectural drawing PDFs (from AutoCAD, Revit, ArchiCAD, etc.)
 and extracts certified building parameters:
 - Plot area (with auto-conversion from cents/ares to m²)
 - Ground coverage / Plinth area
-- Total built-up area
+- Total built-up area and total floor area (FSI / parking basis, kept separate)
 - Building height & floor count
 - Abutting access road width
 - Setbacks (Front, Rear, Sides)
-- Parking provisions
+- Parking provisions, number of dwelling units
+- Village Panchayat category (I / II)
 """
 
 from __future__ import annotations
@@ -48,7 +49,20 @@ PATTERNS = {
         re.IGNORECASE,
     ),
     "built_up_area_sqm": re.compile(
-        rf"(?:total\s*built[\s-]*up\s*area|total\s*floor\s*area|gross\s*built[\s-]*up|built[\s-]*up\s*area)[^\d\n]*{_NUM_PATTERN}\s*(?:sq\.?\s*m|m²|sqm|sq\s*mtrs?)",
+        rf"(?:total\s*built[\s-]*up\s*area|gross\s*built[\s-]*up|built[\s-]*up\s*area)[^\d\n]*{_NUM_PATTERN}\s*(?:sq\.?\s*m|m²|sqm|sq\s*mtrs?)",
+        re.IGNORECASE,
+    ),
+    # Rule 2(1)(aqa): built-up area less porches, parking, half of open verandahs...
+    "total_floor_area_sqm": re.compile(
+        rf"(?:total\s*floor\s*area|\bTFA\b)[^\d\n]*{_NUM_PATTERN}\s*(?:sq\.?\s*m|m²|sqm|sq\s*mtrs?)",
+        re.IGNORECASE,
+    ),
+    "dwelling_units": re.compile(
+        r"(?:no\.?\s*of\s*(?:dwelling\s*)?units|number\s*of\s*(?:dwelling\s*)?units|dwelling\s*units)\s*[:=-]?\s*([0-9]+)\b",
+        re.IGNORECASE,
+    ),
+    "panchayat_category": re.compile(
+        r"category[\s-]*(II|I|2|1)\s*(?:village\s*|grama\s*)?panchayat|panchayat\s*category\s*[:=-]?\s*(II|I|2|1)\b",
         re.IGNORECASE,
     ),
     "building_height_m": re.compile(
@@ -153,6 +167,19 @@ def _extract_from_text(text: str) -> Dict[str, Any]:
     m = PATTERNS["built_up_area_sqm"].search(text)
     if m:
         data["built_up_area_sqm"] = float(m.group(1))
+
+    m = PATTERNS["total_floor_area_sqm"].search(text)
+    if m:
+        data["total_floor_area_sqm"] = float(m.group(1))
+
+    m = PATTERNS["dwelling_units"].search(text)
+    if m:
+        data["dwelling_units"] = int(m.group(1))
+
+    m = PATTERNS["panchayat_category"].search(text)
+    if m:
+        raw = (m.group(1) or m.group(2)).upper()
+        data["panchayat_category"] = "II" if raw in ("II", "2") else "I"
 
     # Ground Coverage / Plinth
     m = PATTERNS["ground_coverage_sqm"].search(text)

@@ -1,0 +1,478 @@
+{
+  "schema_version": 1,
+  "about": "Kerala Building Rules values used by the symbolic engine (app/rules). Every value is transcribed from the official Kerala Gazette and cites its notification and printed page; tests/test_rule_data.py checks each one against the gazette text in tests/fixtures/gazette_rule_pages.json (refresh with scripts/refresh_gazette_fixture.py). Never change a number here without the gazette page in hand.",
+  "rulebooks": {
+    "kpbr": {
+      "name": "Kerala Panchayat Building Rules, 2019",
+      "abbr": "KPBR 2019",
+      "jurisdiction": "panchayat",
+      "as_amended_to": "2025-10-29",
+      "documents": {
+        "kpbr_2019": {
+          "title": "Kerala Panchayat Building Rules, 2019",
+          "notification": "G.O.(P) No.78/2019/LSGD",
+          "sro": "S.R.O. No.829/2019",
+          "date": "2019-11-02",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+        },
+        "kpbr_2020": {
+          "title": "Kerala Panchayat Building (Amendment) Rules, 2020",
+          "notification": "G.O.(P) No.56/2020/LSGD",
+          "sro": "S.R.O. No.638/2020",
+          "date": "2020-09-24",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20201001_27700.pdf"
+        },
+        "kpbr_2021": {
+          "title": "Kerala Panchayat Building (Amendment) Rules, 2021",
+          "notification": "G.O.(Ms.) No.120/2021/LSGD",
+          "sro": "S.R.O. No.482/2021",
+          "date": "2021-06-28",
+          "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf",
+          "effect_here": "None: self-certified permits (Rules 19A-19F); the tables below are unchanged."
+        },
+        "kpbr_2023": {
+          "title": "Kerala Panchayat Building (Amendment) Rules, 2023",
+          "notification": "G.O.(P) No.10/2023/LSGD",
+          "sro": "S.R.O. No.101/2023",
+          "date": "2023-01-17",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20230119_33861.pdf",
+          "effect_here": "None: telecommunication towers; the tables below are unchanged."
+        },
+        "kpbr_2025": {
+          "title": "Kerala Panchayat Building (Amendment) Rules, 2025",
+          "notification": "G.O.(P) No.54/2025/LSGD",
+          "sro": "S.R.O. No.1241/2025",
+          "date": "2025-10-29",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+        }
+      },
+      "not_applied": [],
+      "definitions": {
+        "fsi": {
+          "source": {"doc": "kpbr_2020", "rule": "2(1)(ar)", "pages": [2], "quote": "means the quotient obtained by dividing the total floor area by the area of the plot"}
+        },
+        "total_floor_area": {
+          "source": {"doc": "kpbr_2025", "rule": "2(1)(aqa)", "pages": [3], "quote": "‘total floor area’ means the built-up area of a building, excluding the following"}
+        },
+        "coverage": {
+          "source": {"doc": "kpbr_2019", "rule": "27(2)(i)", "pages": [54], "quote": "shall be the maximum area covered by the building at any storey"}
+        },
+        "apartment": {
+          "min_dwelling_units": 3,
+          "source": {"doc": "kpbr_2019", "rule": "2(1)(g)", "pages": [2], "quote": "'apartment' means a building, accommodating more than two dwelling units"}
+        }
+      },
+      "coverage_fsi": {
+        "source": {"doc": "kpbr_2025", "rule": "27(2)", "table": "6", "pages": [43, 44]},
+        "categories": ["I", "II"],
+        "fsi_fees_per_sqm": [0, 5000],
+        "rows": [
+          {"occupancy": "A1", "coverage": {"I": 65, "II": 60}, "fsi": {"I": [3, 4], "II": [2.5, null]}},
+          {"occupancy": "A2", "coverage": {"I": 65, "II": 55}, "fsi": {"I": [2.5, 4], "II": [1.5, 2.25]}},
+          {"occupancy": "B", "subtype": "school", "coverage": {"I": 35, "II": 35}, "fsi": {"I": [2.5, 3], "II": [1.5, 1.75]}},
+          {"occupancy": "B", "subtype": "higher_education", "coverage": {"I": 50, "II": 45}, "fsi": {"I": [2.5, 3], "II": [1.5, 1.75]}},
+          {"occupancy": "C", "coverage": {"I": 50, "II": 45}, "fsi": {"I": [2.5, 3.5], "II": [2.5, null]}},
+          {"occupancy": "D", "coverage": {"I": 40, "II": 35}, "fsi": {"I": [1.5, 2.5], "II": [0.7, 1.25]}},
+          {"occupancy": "D1", "coverage": {"I": 70, "II": 70}, "fsi": {"I": [1.5, null], "II": [1.5, null]}},
+          {"occupancy": "E", "coverage": {"I": 60, "II": 50}, "fsi": {"I": [3, 4], "II": [3, null]}},
+          {"occupancy": "F", "coverage": {"I": 65, "II": 60}, "fsi": {"I": [3, 4], "II": [2.75, 3.5]}},
+          {"occupancy": "G1", "coverage": {"I": 65, "II": 55}, "fsi": {"I": [3.5, null], "II": [2.75, null]}},
+          {"occupancy": "G2", "coverage": {"I": 65, "II": 50}, "fsi": {"I": [3, null], "II": [2.5, null]}},
+          {"occupancy": "G3", "coverage": {"I": 75, "II": 75}, "fsi": {"I": [null, null], "II": [null, null]}},
+          {"occupancy": "H", "coverage": {"I": 70, "II": 65}, "fsi": {"I": [3, 4], "II": [2.75, 3.75]}},
+          {"occupancy": "I", "coverage": {"I": 45, "II": 40}, "fsi": {"I": [2, null], "II": [2, null]}},
+          {"occupancy": "J", "coverage": {"I": 65, "II": 60}, "fsi": {"I": [3, 3.5], "II": [2.75, 3]}}
+        ],
+        "special": [
+          {
+            "occupancy": "D", "subtype": "worship", "coverage": 50,
+            "source": {"doc": "kpbr_2019", "rule": "27(2)(iii)", "pages": [54], "quote": "buildings used exclusively for worships, the maximum permissible coverage shall be 50 per cent"}
+          },
+          {
+            "occupancy": "E", "subtype": "it_park", "coverage": 70, "max_fsi": 7,
+            "note": "No additional FSI fee for Government-owned or Government-approved IT parks.",
+            "source": {"doc": "kpbr_2025", "rule": "27(2)(iv)", "pages": [45], "quote": "the maximum permissible F.S.I. shall be 7 and the maximum permissible coverage shall be 70%"}
+          }
+        ]
+      },
+      "yards": {
+        "source": {"doc": "kpbr_2025", "rule": "26(4)", "table": "4", "pages": [37, 38, 39]},
+        "table_max_height_m": 10,
+        "rows": [
+          {"sl_no": 1, "label": "Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²",
+           "applies_to": [{"occupancies": ["A1", "A2"]}, {"occupancies": ["F"], "built_up_le": 200}, {"occupancies": ["G1"], "subtypes": ["pcb_white_category"], "built_up_lt": 200}, {"occupancies": ["H"], "built_up_le": 300}],
+           "front": {"average": 3, "minimum": 1.8}, "rear": {"average": 1.5, "minimum": 1}, "side": {"average": 1, "minimum": 1}},
+          {"sl_no": 2, "label": "Small plots: Group A1 or F, built-up area up to 200 m² on a plot up to 125 m²", "priority": 1,
+           "applies_to": [{"occupancies": ["A1", "F"], "built_up_le": 200, "plot_le": 125}],
+           "front": {"average": 1.8, "minimum": 1.2}, "rear": {"average": 1, "minimum": 0.5}, "side": {"average": 0.6, "minimum": 0.6}},
+          {"sl_no": 3, "label": "Group B, C & E, built-up area above 200 up to 500 m²",
+           "applies_to": [{"occupancies": ["B", "C", "E"], "built_up_gt": 200, "built_up_le": 500}],
+           "front": {"average": 5, "minimum": 3}, "rear": {"average": 2, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 4, "label": "Group B, C & E, built-up area above 500 m²",
+           "applies_to": [{"occupancies": ["B", "C", "E"], "built_up_gt": 500}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 5, "label": "Group D, built-up area above 200 up to 500 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 200, "built_up_le": 500}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 2, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 6, "label": "Group D, built-up area above 500 up to 800 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 500, "built_up_le": 800}],
+           "front": {"average": 7.5, "minimum": 5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 4, "minimum": 1.5}},
+          {"sl_no": 7, "label": "Group D, built-up area above 800 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 800}],
+           "front": {"average": 10.5, "minimum": 6}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 5, "minimum": 1.5}},
+          {"sl_no": 8, "label": "Group D1",
+           "applies_to": [{"occupancies": ["D1"]}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 1.5, "minimum": 1.5}, "side": {"average": 1.5, "minimum": 1.5}},
+          {"sl_no": 9, "label": "Group F, built-up area above 200 m²",
+           "applies_to": [{"occupancies": ["F"], "built_up_gt": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 1.5, "minimum": 1.5}, "side": {"average": 1, "minimum": 1}},
+          {"sl_no": 10, "label": "Group G1, built-up area up to 200 m²",
+           "applies_to": [{"occupancies": ["G1"], "built_up_le": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 11, "label": "Group G1, built-up area above 200 m²",
+           "applies_to": [{"occupancies": ["G1"], "built_up_gt": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 3, "minimum": 3}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 12, "label": "Group G2",
+           "applies_to": [{"occupancies": ["G2"]}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 13, "label": "Group G3 (birds), built-up area above 100 up to 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_birds"], "built_up_gt": 100, "built_up_le": 750}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 14, "label": "Group G3 (birds), built-up area above 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_birds"], "built_up_gt": 750}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 15, "label": "Group G3 (animals), built-up area above 250 up to 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_animals"], "built_up_gt": 250, "built_up_le": 750}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 16, "label": "Group G3 (animals), built-up area above 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_animals"], "built_up_gt": 750}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 17, "label": "Group H, built-up area above 300 m²",
+           "applies_to": [{"occupancies": ["H"], "built_up_gt": 300}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 18, "label": "Group I",
+           "applies_to": [{"occupancies": ["I"]}],
+           "front": {"average": 7.5, "minimum": 7.5}, "rear": {"average": 7.5, "minimum": 7.5}, "side": {"average": 7.5, "minimum": 7.5}},
+          {"sl_no": 19, "label": "Group J",
+           "applies_to": [{"occupancies": ["J"]}],
+           "front": {"average": 10.5, "minimum": 10.5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 5, "minimum": 5}}
+        ],
+        "height_increment": {
+          "above_height_m": 10, "per_height_m": 3, "add_m": 0.5, "until_minimum_m": 16,
+          "source": {"doc": "kpbr_2025", "rule": "26(6)", "pages": [41], "quote": "at the rate of 0.5 metre per every 3 metres height or fraction thereof exceeding 10 metres"}
+        },
+        "reductions": [
+          {
+            "id": "no_opening_0_5m",
+            "rows": [1, 2], "max_height_m": 10, "reduced_to_m": 0.5,
+            "condition": "no door or window opening on that side",
+            "source": {"doc": "kpbr_2025", "rule": "26(4), first proviso", "pages": [39], "quote": "the minimum and average values of any one side yard and/or rear yard of a building can be reduced up to 50 centimetres if there is no opening on that portion of the sides"}
+          },
+          {
+            "id": "abut_with_consent",
+            "occupancies": ["A1", "A2", "F"], "built_up_le": 200, "max_height_m": 8, "reduced_to_m": 0,
+            "condition": "no opening on that side and the written consent of the adjoining land owner",
+            "source": {"doc": "kpbr_2025", "rule": "26(4), second proviso", "pages": [39], "quote": "any one side yard and/or rear yard can be reduced below 50 cm, and also can abut the boundary other than that of a street, with the written consent of the adjoining land owner"}
+          }
+        ]
+      },
+      "small_plots": {
+        "occupancies": ["A1", "F"], "max_plot_sqm": 125, "max_floors": 3, "max_height_m": 10,
+        "exempt_from": ["coverage", "fsi", "parking"],
+        "sources": [
+          {"doc": "kpbr_2019", "rule": "50(1)", "pages": [81], "quote": "Group A1-Residential and/or Group F- Commercial occupancy, in plots not exceeding 125 sq.metres of area"},
+          {"doc": "kpbr_2019", "rule": "50(2)", "pages": [81], "quote": "The number of floors allowed shall be 3 floors and stair-room with maximum height of building restricted to 10 metres excluding stairroom"},
+          {"doc": "kpbr_2019", "rule": "50(3)", "pages": [81], "quote": "Provisions regarding F.S.I., coverage, access width, height restriction with regard to width of road and the yard abutting the road, off-street parking"}
+        ]
+      },
+      "parking": {
+        "table9": {
+          "source": {"doc": "kpbr_2025", "rule": "29(2)", "table": "9", "pages": [48]},
+          "bands": [
+            {"upto_sqm": 75, "spaces_per_unit": 0.5, "text": "Up to 75 sq. metres 1 for every 2 dwelling units"},
+            {"upto_sqm": 185, "spaces_per_unit": 1, "text": "Above 75 Sq. metre up to 185 Sq. metre 1 for every dwelling unit"},
+            {"upto_sqm": 300, "spaces_per_unit": 1.5, "text": "Above 185 Sq. metre up to 300 Sq. metre 1.5 for every dwelling unit"},
+            {"upto_sqm": null, "spaces_per_unit": 2, "text": "Above 300 Sq. metre 2 for every dwelling unit"}
+          ]
+        },
+        "visitors": {
+          "fraction": 0.15,
+          "source": {"doc": "kpbr_2025", "rule": "29(6)", "pages": [52], "quote": "15% of the number of mandatory off-street parking as in TABLE 9 shall be provided additionally"}
+        },
+        "rounding": {
+          "source": {"doc": "kpbr_2025", "rule": "29(3), Note", "pages": [51], "quote": "Fractions if any in the total number of parking worked out for separate occupancies shall be added and then be rounded off to the next whole number"}
+        },
+        "table10": {
+          "source": {"doc": "kpbr_2025", "rule": "29(2)", "table": "10", "pages": [49, 50, 51]},
+          "rows": [
+            {"occupancy": "A2", "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "90 sq. metres of floor area for total floor area up to1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "A2", "subtype": "hostel", "share_of_a2": 0.5, "text": "In the case of hostel building(s), it is sufficient that a minimum 50% of the parking required for Group A2 as above shall be provided"},
+            {"occupancy": "A2", "subtype": "hostel_reduced", "share_of_a2": 0.25, "text": "it is sufficient that a minimum of 25% of the parking required for Group A2 as above shall be provided"},
+            {"occupancy": "B", "subtype": "school", "sqm_per_space": 300, "text": "(i) 300 sq. metres of total floor area"},
+            {"occupancy": "B", "subtype": "higher_education", "sqm_per_space": 120, "text": "(ii) 120 sq. metres of total floor area"},
+            {"occupancy": "C", "sqm_per_space": 90, "text": "90 sq. metres of total floor area"},
+            {"occupancy": "D", "subtype": "assembly_hall", "sqm_per_space": 15, "text": "15 sq.metres of total floor area"},
+            {"occupancy": "D", "subtype": "other_assembly", "sqm_per_space": 20, "text": "20 sq. metres of total floor area"},
+            {"occupancy": "D", "subtype": "worship", "sqm_per_space": 20, "text": "20 sq. metres of total floor area"},
+            {"occupancy": "D1", "sqm_per_space": 250, "text": "250 sq. metres of total floor area"},
+            {"occupancy": "E", "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "90 sq. metres of floor area for total floor area up to 1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "E", "subtype": "it_park", "sqm_per_space": 100, "text": "one parking space for every 100 square metres of total floor area or fraction thereof"},
+            {"occupancy": "F", "exempt_upto_sqm": 90, "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "Group F- Mercantile/ Commercial building exceeding 90 sq. metres floor area. 90 sq. metres of floor area for total floor area up to 1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "G1", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "G2", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "H", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "J", "sqm_per_space": 60, "text": "60 sq. metres of total floor area"}
+          ],
+          "no_rate_for": ["G3", "I"]
+        }
+      },
+      "low_risk": {
+        "source": {"doc": "kpbr_2025", "rule": "2(1)(bna)", "pages": [6], "quote": "residential buildings under Group A1 occupancy with built up area of less than 300 square metres and limited to two storeys, excluding basement, hostel, orphanage, dormitory, old age home, seminary all under Group A2 occupancy having built up area less than 200 square metres, educational buildings under Group B occupancy having built up area less than 200 square metres, Group D occupancy buildings where persons congregate for religious and patriotic purposes having built up area less than 200 square metres, Group F occupancy buildings having built up area less than 250 square metres and limited to two stories including basement, Group G1 occupancy buildings which are included under the white category of the prevailing statutes of Kerala State Pollution Control Board, without any nuisance and not dangerous and having built up area less than 200 square metres. Multiple occupancy shall not be allowed in the same building under the low-risk category."},
+        "rows": [
+          {"occupancy": "A1", "built_up_lt": 300, "max_storeys": 2, "storeys": "excluding basement"},
+          {"occupancy": "A2", "built_up_lt": 200, "condition": "a hostel, orphanage, dormitory, old age home or seminary"},
+          {"occupancy": "B", "built_up_lt": 200},
+          {"occupancy": "D", "built_up_lt": 200, "condition": "a building where people gather for religious or patriotic purposes"},
+          {"occupancy": "F", "built_up_lt": 250, "max_storeys": 2, "storeys": "including basement"},
+          {"occupancy": "G1", "built_up_lt": 200, "subtypes": ["pcb_white_category"], "condition": "in the Pollution Control Board white category, without nuisance and not dangerous"}
+        ],
+        "single_occupancy_only": true
+      }
+    },
+    "kmbr": {
+      "name": "Kerala Municipality Building Rules, 2019",
+      "abbr": "KMBR 2019",
+      "jurisdiction": "municipality",
+      "as_amended_to": "2025-10-29",
+      "documents": {
+        "kmbr_2019": {
+          "title": "Kerala Municipality Building Rules, 2019",
+          "notification": "G.O.(P) No.77/2019/LSGD",
+          "sro": "S.R.O. No.828/2019",
+          "date": "2019-11-02",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24873.pdf"
+        },
+        "kmbr_2020": {
+          "title": "Kerala Municipality Building (Amendment) Rules, 2020",
+          "notification": "G.O.(P) No.57/2020/LSGD",
+          "sro": "S.R.O. No.639/2020",
+          "date": "2020-09-24",
+          "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2019_kmbr.pdf"
+        },
+        "kmbr_2023": {
+          "title": "Kerala Municipality Building (Amendment) Rules, 2023",
+          "notification": "G.O.(P) No.9/2023/LSGD",
+          "sro": "S.R.O. No.100/2023",
+          "date": "2023-01-17",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20230119_33860.pdf",
+          "effect_here": "None: telecommunication towers; the tables below are unchanged."
+        },
+        "kmbr_2025": {
+          "title": "Kerala Municipality Building (Amendment) Rules, 2025",
+          "notification": "G.O.(P) No.53/2025/LSGD",
+          "sro": "S.R.O. No.1240/2025",
+          "date": "2025-10-29",
+          "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39867.pdf"
+        }
+      },
+      "not_applied": [
+        {
+          "title": "Kerala Municipality Building (Amendment) Rules, 2026",
+          "notification": "G.O.(P) No.37/2026/LSGD",
+          "reason": "Reported, but no official copy could be fetched from LSGD or Sanketham; any change it makes to these values is not reflected."
+        }
+      ],
+      "definitions": {
+        "fsi": {
+          "source": {"doc": "kmbr_2020", "rule": "2(1)(ar)", "pages": [2], "quote": "means the quotient obtained by dividing the total floor area by the area of the plot"}
+        },
+        "total_floor_area": {
+          "source": {"doc": "kmbr_2025", "rule": "2(1)(aqa)", "pages": [3], "quote": "‘total floor area’ means the built-up area of a building, excluding the following"}
+        },
+        "coverage": {
+          "source": {"doc": "kmbr_2019", "rule": "27(2)(i)", "pages": [53], "quote": "shall be the maximum area covered by the building at any storey"}
+        },
+        "apartment": {
+          "min_dwelling_units": 3,
+          "source": {"doc": "kmbr_2019", "rule": "2(1)(g)", "pages": [2], "quote": "‘apartment’ means a building, accommodating more than two dwelling units"}
+        }
+      },
+      "coverage_fsi": {
+        "source": {"doc": "kmbr_2025", "rule": "27(2)", "table": "6", "pages": [41]},
+        "categories": ["all"],
+        "fsi_fees_per_sqm": [0, 5000, 7500],
+        "rows": [
+          {"occupancy": "A1", "coverage": {"all": 65}, "fsi": {"all": [3, 4, 6]}},
+          {"occupancy": "A2", "coverage": {"all": 65}, "fsi": {"all": [2.5, 4]}},
+          {"occupancy": "B", "subtype": "school", "coverage": {"all": 40}, "fsi": {"all": [2.5, 3]}},
+          {"occupancy": "B", "subtype": "higher_education", "coverage": {"all": 50}, "fsi": {"all": [2.5, 3]}},
+          {"occupancy": "C", "coverage": {"all": 50}, "fsi": {"all": [2.5, 3.5]}},
+          {"occupancy": "D", "coverage": {"all": 40}, "fsi": {"all": [1.5, 2.5]}},
+          {"occupancy": "D1", "coverage": {"all": 70}, "fsi": {"all": [1.5, 1.5]}},
+          {"occupancy": "E", "coverage": {"all": 60}, "fsi": {"all": [3, 4]}},
+          {"occupancy": "F", "coverage": {"all": 65}, "fsi": {"all": [3, 4, 6]}},
+          {"occupancy": "G1", "coverage": {"all": 65}, "fsi": {"all": [3.5, 4.5, 5]}},
+          {"occupancy": "G2", "coverage": {"all": 65}, "fsi": {"all": [2.5, 4, 5]}},
+          {"occupancy": "G3", "coverage": {"all": 75}, "fsi": {"all": [2.5, null]}},
+          {"occupancy": "H", "coverage": {"all": 70}, "fsi": {"all": [3, 4]}},
+          {"occupancy": "I", "coverage": {"all": 45}, "fsi": {"all": [1.2, null]}},
+          {"occupancy": "J", "coverage": {"all": 65}, "fsi": {"all": [3, 4]}}
+        ],
+        "special": [
+          {
+            "occupancy": "D", "subtype": "worship", "coverage": 50,
+            "source": {"doc": "kmbr_2019", "rule": "27(2)(iii)", "pages": [53], "quote": "buildings used exclusively for worships, the maximum permissible coverage shall be 50 per cent"}
+          },
+          {
+            "occupancy": "E", "subtype": "it_park", "coverage": 70, "max_fsi": 7,
+            "note": "No additional FSI fee for Government-owned or Government-approved IT parks.",
+            "source": {"doc": "kmbr_2025", "rule": "27(2)(iv)", "pages": [42], "quote": "the maximum permissible F.S.I. shall be 7 and the maximum permissible coverage shall be 70%"}
+          }
+        ]
+      },
+      "yards": {
+        "source": {"doc": "kmbr_2025", "rule": "26(4)", "table": "4", "pages": [35, 36]},
+        "table_max_height_m": 10,
+        "rows": [
+          {"sl_no": 1, "label": "Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²",
+           "applies_to": [{"occupancies": ["A1", "A2"]}, {"occupancies": ["F"], "built_up_le": 200}, {"occupancies": ["G1"], "subtypes": ["pcb_white_category"], "built_up_lt": 200}, {"occupancies": ["H"], "built_up_le": 300}],
+           "front": {"average": 3, "minimum": 1.8}, "rear": {"average": 1.5, "minimum": 1}, "side": {"average": 1, "minimum": 1}},
+          {"sl_no": 2, "label": "Small plots: Group A1 or F, built-up area up to 200 m² on a plot up to 125 m²", "priority": 1,
+           "applies_to": [{"occupancies": ["A1", "F"], "built_up_le": 200, "plot_le": 125}],
+           "front": {"average": 1.8, "minimum": 1.2}, "rear": {"average": 1, "minimum": 0.5}, "side": {"average": 0.6, "minimum": 0.6}},
+          {"sl_no": 3, "label": "Group B, C & E, built-up area above 200 up to 500 m²",
+           "applies_to": [{"occupancies": ["B", "C", "E"], "built_up_gt": 200, "built_up_le": 500}],
+           "front": {"average": 5, "minimum": 3}, "rear": {"average": 2, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 4, "label": "Group B, C & E, built-up area above 500 m²",
+           "applies_to": [{"occupancies": ["B", "C", "E"], "built_up_gt": 500}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 5, "label": "Group D, built-up area above 200 up to 500 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 200, "built_up_le": 500}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 2, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 6, "label": "Group D, built-up area above 500 up to 800 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 500, "built_up_le": 800}],
+           "front": {"average": 7.5, "minimum": 5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 4, "minimum": 1.5}},
+          {"sl_no": 7, "label": "Group D, built-up area above 800 m²",
+           "applies_to": [{"occupancies": ["D"], "built_up_gt": 800}],
+           "front": {"average": 10.5, "minimum": 6}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 5, "minimum": 1.5}},
+          {"sl_no": 8, "label": "Group D1",
+           "applies_to": [{"occupancies": ["D1"]}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 1.5, "minimum": 1.5}, "side": {"average": 1.5, "minimum": 1.5}},
+          {"sl_no": 9, "label": "Group F, built-up area above 200 m²",
+           "applies_to": [{"occupancies": ["F"], "built_up_gt": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 1.5, "minimum": 1.5}, "side": {"average": 1, "minimum": 1}},
+          {"sl_no": 10, "label": "Group G1, built-up area up to 200 m²",
+           "applies_to": [{"occupancies": ["G1"], "built_up_le": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 11, "label": "Group G1, built-up area above 200 m²",
+           "applies_to": [{"occupancies": ["G1"], "built_up_gt": 200}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 3, "minimum": 3}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 12, "label": "Group G2",
+           "applies_to": [{"occupancies": ["G2"]}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 13, "label": "Group G3 (birds), built-up area above 100 up to 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_birds"], "built_up_gt": 100, "built_up_le": 750}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 14, "label": "Group G3 (birds), built-up area above 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_birds"], "built_up_gt": 750}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 15, "label": "Group G3 (animals), built-up area above 250 up to 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_animals"], "built_up_gt": 250, "built_up_le": 750}],
+           "front": {"average": 3, "minimum": 3}, "rear": {"average": 2, "minimum": 2}, "side": {"average": 2, "minimum": 2}},
+          {"sl_no": 16, "label": "Group G3 (animals), built-up area above 750 m²",
+           "applies_to": [{"occupancies": ["G3"], "subtypes": ["livestock_animals"], "built_up_gt": 750}],
+           "front": {"average": 5, "minimum": 5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 3, "minimum": 3}},
+          {"sl_no": 17, "label": "Group H, built-up area above 300 m²",
+           "applies_to": [{"occupancies": ["H"], "built_up_gt": 300}],
+           "front": {"average": 6, "minimum": 4.5}, "rear": {"average": 3, "minimum": 1.5}, "side": {"average": 2, "minimum": 1.5}},
+          {"sl_no": 18, "label": "Group I",
+           "applies_to": [{"occupancies": ["I"]}],
+           "front": {"average": 7.5, "minimum": 7.5}, "rear": {"average": 7.5, "minimum": 7.5}, "side": {"average": 7.5, "minimum": 7.5}},
+          {"sl_no": 19, "label": "Group J",
+           "applies_to": [{"occupancies": ["J"]}],
+           "front": {"average": 10.5, "minimum": 10.5}, "rear": {"average": 5, "minimum": 5}, "side": {"average": 5, "minimum": 5}}
+        ],
+        "height_increment": {
+          "above_height_m": 10, "per_height_m": 3, "add_m": 0.5, "until_minimum_m": 16,
+          "source": {"doc": "kmbr_2025", "rule": "26(6)", "pages": [39], "quote": "at the rate of 0.5 metre per every 3 metres height or fraction thereof exceeding 10 metres"}
+        },
+        "reductions": [
+          {
+            "id": "no_opening_0_5m",
+            "rows": [1, 2], "max_height_m": 10, "reduced_to_m": 0.5,
+            "condition": "no door or window opening on that side",
+            "source": {"doc": "kmbr_2025", "rule": "26(4), first proviso", "pages": [37], "quote": "the minimum and average values of any one side yard and/or rear yard of a building can be reduced up to 50 centimetres if there is no opening on that portion of the sides"}
+          },
+          {
+            "id": "abut_with_consent",
+            "occupancies": ["A1", "A2", "F"], "built_up_le": 200, "max_height_m": 8, "reduced_to_m": 0,
+            "condition": "no opening on that side and the written consent of the adjoining land owner",
+            "source": {"doc": "kmbr_2025", "rule": "26(4), second proviso", "pages": [37], "quote": "any one side yard and/or rear yard can be reduced below 50 cm, and also can abut the boundary other than that of a street, with the written consent of the adjoining land owner"}
+          }
+        ]
+      },
+      "small_plots": {
+        "occupancies": ["A1", "F"], "max_plot_sqm": 125, "max_floors": 3, "max_height_m": 10,
+        "exempt_from": ["coverage", "fsi", "parking"],
+        "sources": [
+          {"doc": "kmbr_2019", "rule": "50(1)", "pages": [79], "quote": "Group A1-Residential and/or Group F- Commercial occupancy, in plots not exceeding 125 sq. metres of area"},
+          {"doc": "kmbr_2019", "rule": "50(2)", "pages": [79], "quote": "The number of floors allowed shall be 3 floors and stair-room with maximum height of building restricted to 10 metres excluding stair room"},
+          {"doc": "kmbr_2019", "rule": "50(3)", "pages": [79], "quote": "Provisions regarding F.S.I., coverage, access width, height restriction with regard to width of road and the yard abutting the road, off-street parking"}
+        ]
+      },
+      "parking": {
+        "table9": {
+          "source": {"doc": "kmbr_2025", "rule": "29(2)", "table": "9", "pages": [45]},
+          "bands": [
+            {"upto_sqm": 75, "spaces_per_unit": 0.5, "text": "Up to 75 sq. metres 1 for every 2 dwelling units"},
+            {"upto_sqm": 185, "spaces_per_unit": 1, "text": "Above 75 Sq. metre up to 185 Sq. metre 1 for every dwelling unit"},
+            {"upto_sqm": 300, "spaces_per_unit": 1.5, "text": "Above 185 Sq. metre up to 300 Sq. metre 1.5 for every dwelling unit"},
+            {"upto_sqm": null, "spaces_per_unit": 2, "text": "Above 300 Sq. metre 2 for every dwelling unit"}
+          ]
+        },
+        "visitors": {
+          "fraction": 0.15,
+          "source": {"doc": "kmbr_2025", "rule": "29(6)", "pages": [49], "quote": "15% of the number of mandatory off-street parking as in TABLE 9 shall be provided additionally"}
+        },
+        "rounding": {
+          "source": {"doc": "kmbr_2025", "rule": "29(3), Note", "pages": [48], "quote": "Fractions if any in the total number of parking worked out for separate occupancies shall be added and then be rounded off to the next whole number"}
+        },
+        "table10": {
+          "source": {"doc": "kmbr_2025", "rule": "29(2)", "table": "10", "pages": [45, 46, 47, 48]},
+          "rows": [
+            {"occupancy": "A2", "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "90 sq. metres of floor area for total floor area up to1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "A2", "subtype": "hostel", "share_of_a2": 0.5, "text": "In the case of hostel building(s), it is sufficient that a minimum 50% of the parking required for Group A2 as above shall be provided"},
+            {"occupancy": "A2", "subtype": "hostel_reduced", "share_of_a2": 0.25, "text": "it is sufficient that a minimum of 25% of the parking required for Group A2 as above shall be provided"},
+            {"occupancy": "B", "subtype": "school", "sqm_per_space": 300, "text": "(i) 300 sq. metres of total floor area"},
+            {"occupancy": "B", "subtype": "higher_education", "sqm_per_space": 120, "text": "(ii) 120 sq. metres of total floor area"},
+            {"occupancy": "C", "sqm_per_space": 90, "text": "90 sq. metres of total floor area"},
+            {"occupancy": "D", "subtype": "assembly_hall", "sqm_per_space": 15, "text": "15 sq. metres of total floor area"},
+            {"occupancy": "D", "subtype": "other_assembly", "sqm_per_space": 20, "text": "20 sq. metres of total floor area"},
+            {"occupancy": "D", "subtype": "worship", "sqm_per_space": 20, "text": "20 sq. metres of total floor area"},
+            {"occupancy": "D1", "sqm_per_space": 250, "text": "250 sq. metres of total floor area"},
+            {"occupancy": "E", "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "90 sq. metres of floor area for total floor area up to 1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "E", "subtype": "it_park", "sqm_per_space": 100, "text": "one parking space for every 100 square metres of total floor area or fraction thereof"},
+            {"occupancy": "F", "exempt_upto_sqm": 90, "sqm_per_space": 90, "above_sqm": 1170, "sqm_per_space_above": 60, "text": "Group F- Mercantile/ Commercial building exceeding 90 sq. metres floor area. 90 sq. metres of floor area for total floor area up to 1170 sq. metres and at the rate of 60 sq. metres for the additional floor area in excess of 1170 sq. metres"},
+            {"occupancy": "G1", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "G2", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "H", "sqm_per_space": 240, "text": "240 sq. metres of total floor area"},
+            {"occupancy": "J", "sqm_per_space": 60, "text": "60 sq. metres of total floor area"}
+          ],
+          "no_rate_for": ["G3", "I"]
+        }
+      },
+      "low_risk": {
+        "source": {"doc": "kmbr_2025", "rule": "2(1)(bna)", "pages": [6], "quote": "residential buildings under Group A1 occupancy with built up area of less than 300 square metres and limited to two storeys excluding basement, hostel, orphanage, dormitory, old age home, seminary all under Group A2 occupancy having built up area less than 200 square metres, educational buildings under Group B occupancy having built up area less than 200 square metres, Group D occupancy buildings where persons congregate for religious and patriotic purposes having built up area less than 200 square metres, Group F occupancy buildings having built up area less than 250 square metres and limited to two storeys including basement, Group G1 occupancy buildings which are included under the white category of the prevailing statutes of Kerala State Pollution Control Board, without any nuisance, not dangerous and having built up area less than 200 square metres. Multiple occupancy shall not be allowed in the same building under the low-risk category."},
+        "rows": [
+          {"occupancy": "A1", "built_up_lt": 300, "max_storeys": 2, "storeys": "excluding basement"},
+          {"occupancy": "A2", "built_up_lt": 200, "condition": "a hostel, orphanage, dormitory, old age home or seminary"},
+          {"occupancy": "B", "built_up_lt": 200},
+          {"occupancy": "D", "built_up_lt": 200, "condition": "a building where people gather for religious or patriotic purposes"},
+          {"occupancy": "F", "built_up_lt": 250, "max_storeys": 2, "storeys": "including basement"},
+          {"occupancy": "G1", "built_up_lt": 200, "subtypes": ["pcb_white_category"], "condition": "in the Pollution Control Board white category, without nuisance and not dangerous"}
+        ],
+        "single_occupancy_only": true
+      }
+    }
+  }
+}

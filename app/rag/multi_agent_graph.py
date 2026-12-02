@@ -132,13 +132,12 @@ def node_symbolic_evaluator(state: MultiAgentComplianceState) -> Dict[str, Any]:
 
 
 def node_statutory_critic(state: MultiAgentComplianceState) -> Dict[str, Any]:
-    """Examine violations and apply statutory concessions to avoid false positives."""
+    """Pass the engine's findings on (the engine applies every modelled proviso)."""
     t0 = time.perf_counter()
-    facts = state["plan_facts"]
-    raw_violations_data = state["symbolic_result"]["violations"]
-    raw_violations = [RuleViolation(**v) for v in raw_violations_data]
+    symbolic = state["symbolic_result"]
+    raw_violations = [RuleViolation(**v) for v in symbolic["violations"]]
 
-    critic_res = critique_violations(facts, raw_violations)
+    critic_res = critique_violations(raw_violations, symbolic)
     elapsed = round((time.perf_counter() - t0) * 1000, 2)
     return {
         "critic_result": {
@@ -147,6 +146,7 @@ def node_statutory_critic(state: MultiAgentComplianceState) -> Dict[str, Any]:
             ],
             "exonerated_violations": critic_res["exonerated_violations"],
             "is_compliant": critic_res["is_compliant"],
+            "status": critic_res["status"],
             "applied_concessions": critic_res["applied_concessions"],
             "eligible_concessions": critic_res["eligible_concessions"],
         },
@@ -293,26 +293,40 @@ def node_synthesizer(state: MultiAgentComplianceState) -> Dict[str, Any]:
     t0 = time.perf_counter()
     facts = state["plan_facts"]
     critic = state["critic_result"]
+    symbolic = state.get("symbolic_result") or {}
     active_v = critic["active_violations"]
     concessions = critic["applied_concessions"]
+    rules = symbolic.get("rules_version") or "KPBR/KMBR 2019"
+    pending = [
+        c for c in symbolic.get("checks", []) if c.get("status") == "needs_input"
+    ]
 
-    if len(active_v) == 0:
+    waiting = (
+        f"{len(pending)} check{'s' if len(pending) != 1 else ''} "
+        f"({', '.join(c['parameter'] for c in pending)}) "
+        f"need{'s' if len(pending) == 1 else ''} more information from the plan"
+    )
+    if active_v:
         summary = (
-            f"Building plan is FULLY COMPLIANT with {facts.jurisdiction.value.capitalize()} "
-            f"Building Rules (KPBR/KMBR 2019) for Group {facts.occupancy.value} Occupancy. "
-            f"Ground coverage is {facts.ground_coverage_sqm:.1f} m² "
-            f"({(facts.ground_coverage_sqm / facts.plot_area_sqm) * 100:.1f}%), "
-            f"and achieved FAR is {facts.built_up_area_sqm / facts.plot_area_sqm:.2f}."
+            f"{len(active_v)} issue{'s' if len(active_v) != 1 else ''} found against "
+            f"{rules} for Group {facts.occupancy.value}: "
+            f"{', '.join(v['parameter'] for v in active_v)}. Revise before applying."
         )
-        if concessions:
-            summary += f" Statutory concessions successfully applied: {', '.join(concessions)}."
+        if pending:
+            summary += f" Also, {waiting}."
+    elif pending:
+        summary = (
+            f"No issues found in the checks that could be run against {rules}, "
+            f"but {waiting}."
+        )
     else:
         summary = (
-            f"Building plan is NON-COMPLIANT. {len(active_v)} statutory violation"
-            f"{'s' if len(active_v) > 1 else ''} detected requiring design revision. "
-            f"Key issues: {', '.join(v['parameter'] for v in active_v)}. "
-            f"Remediation actions generated."
+            f"No issues found in the checks run against {rules} for Group "
+            f"{facts.occupancy.value}. Ground coverage is "
+            f"{(facts.ground_coverage_sqm / facts.plot_area_sqm) * 100:.1f}%."
         )
+    if concessions:
+        summary += f" Provisions applied: {'; '.join(concessions)}."
 
     elapsed = round((time.perf_counter() - t0) * 1000, 2)
     return {

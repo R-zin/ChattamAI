@@ -31,17 +31,18 @@ def generate_remediations(
             )
 
         elif "FAR" in v.parameter or "Floor Space Index" in v.parameter:
-            max_allowed_built_up = round(facts.plot_area_sqm * v.required_value, 2)
-            excess_sqm = round(facts.built_up_area_sqm - max_allowed_built_up, 2)
+            max_allowed = round(facts.plot_area_sqm * v.required_value, 2)
+            floor_area = facts.total_floor_area_sqm or facts.built_up_area_sqm
+            excess_sqm = round(floor_area - max_allowed, 2)
             remediations.append(
                 {
                     "parameter": v.parameter,
-                    "deficit_summary": f"Built-up area exceeds max permissible FAR of {v.required_value} by {excess_sqm} m²",
+                    "deficit_summary": f"Total floor area exceeds the maximum FSI of {v.required_value} by {excess_sqm} m²",
                     "action": (
-                        f"Reduce total built-up area by at least {excess_sqm} m² across floors, or verify "
-                        f"eligibility for additional purchasable FAR under Rule 24 (subject to LSGD fees)."
+                        f"Reduce the total floor area by at least {excess_sqm} m². The limit already "
+                        f"includes the FSI allowed with the additional fee (Rule 27, Table 6)."
                     ),
-                    "target_value": f"Max {max_allowed_built_up} m² total built-up area",
+                    "target_value": f"Max {max_allowed} m² total floor area",
                 }
             )
 
@@ -51,8 +52,8 @@ def generate_remediations(
                     "parameter": v.parameter,
                     "deficit_summary": f"Short by {v.deficit} m (provided {v.actual_value}m, required {v.required_value}m)",
                     "action": (
-                        f"Recede the building line along the {v.parameter.lower()} by {v.deficit} m, "
-                        f"or reduce projecting roof eaves / cantilevered balconies beyond 0.6m in this open yard."
+                        f"Move the building back from this boundary by at least {v.deficit} m "
+                        f"so the yard meets Table 4 (Rule 26)."
                     ),
                     "target_value": f"Minimum {v.required_value} m clear setback",
                 }
@@ -66,7 +67,7 @@ def generate_remediations(
                     "deficit_summary": f"Short by {missing_slots} parking slot{'s' if missing_slots > 1 else ''}",
                     "action": (
                         f"Designate {missing_slots} additional standard car parking space{'s' if missing_slots > 1 else ''} "
-                        f"(minimum size 2.5m x 5.0m each with unobstructed driveway access) within plot open space or stilt floor."
+                        f"(at least 5.5 m x 2.7 m each, Rule 29(1)) with a motorable driveway inside the plot."
                     ),
                     "target_value": f"Minimum {int(v.required_value)} parking slots",
                 }

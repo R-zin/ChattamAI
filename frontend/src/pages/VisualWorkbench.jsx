@@ -5,6 +5,7 @@ import Icon from '../components/Icon.jsx'
 import { toast } from '../components/Toast.jsx'
 import Pill from '../components/Pill.jsx'
 import VerificationAuditBadge from '../components/VerificationAuditBadge.jsx'
+import FactsReview from '../components/FactsReview.jsx'
 import {
   Button,
   Card,
@@ -17,7 +18,8 @@ import {
 } from '../components/ui/index.js'
 import {
   checkPdfV2,
-  exportPdfReportV2,
+  checkFactsV2,
+  exportFactsReportV2,
   exportKSmartV2,
   evaluatePlanFactsV2,
 } from '../data.js'
@@ -73,6 +75,15 @@ export function requirementText(check) {
   return `${word} ${formatValue(check.required_value, check.unit)}`
 }
 
+const SIM_FIELDS = [
+  'front_setback_m',
+  'rear_setback_m',
+  'side_setback_1_m',
+  'side_setback_2_m',
+  'building_height_m',
+  'ground_coverage_sqm',
+]
+
 const checkById = (ev, id) => (ev?.checks || []).find((c) => c.id === id)
 
 function minBaseline(ev, id) {
@@ -82,15 +93,31 @@ function minBaseline(ev, id) {
     : null
 }
 
-function Fact({ label, children, missing }) {
+// Where a fact came from, when it was not read straight off the drawing.
+const SOURCE_NOTE = {
+  entered: 'entered',
+  'vision model': 'read by AI',
+  'title block keyword': 'guessed',
+}
+
+function Fact({ label, children, missing, source }) {
+  const note = !missing && SOURCE_NOTE[source]
   return (
     <div className="p-3 bg-surface-2 border border-line">
-      <div className="text-ink-3 text-[9px] uppercase mono">{label}</div>
+      <div className="text-ink-3 text-[9px] uppercase mono">
+        {label}
+        {note && <span className="normal-case text-ink-2"> · {note}</span>}
+      </div>
       <div className={`mt-1 mono ${missing ? 'text-ink-3 italic' : 'font-semibold text-ink'}`}>
         {missing ? 'Not stated' : children}
       </div>
     </div>
   )
+}
+
+const GROUP_NAMES = {
+  panchayat: 'Grama panchayat (KPBR)',
+  municipality: 'Municipality (KMBR)',
 }
 
 export default function VisualWorkbench() {
@@ -101,6 +128,9 @@ export default function VisualWorkbench() {
   const [error, setError] = useState(null)
   const [auditResult, setAuditResult] = useState(null)
   const [exportModal, setExportModal] = useState(null)
+  // Facts review form: { facts, sources, needed, message } or null.
+  const [review, setReview] = useState(null)
+  const [checkingFacts, setCheckingFacts] = useState(false)
 
   // What-if simulator: every change is re-evaluated by the backend.
   const [simFacts, setSimFacts] = useState(null)
@@ -110,6 +140,13 @@ export default function VisualWorkbench() {
   const evaluation = auditResult?.evaluation || null
   const status = auditResult?.status || statusOf(evaluation)
   const facts = auditResult?.plan_facts || null
+  const sources = auditResult?.fact_sources || {}
+
+  const showResult = (res) => {
+    setAuditResult(res)
+    setSimFacts(res.plan_facts)
+    setSimEvaluation(res.evaluation || null)
+  }
 
   const handleFileDrop = (e) => {
     e.preventDefault()
@@ -135,25 +172,69 @@ export default function VisualWorkbench() {
     if (!file) return
     setLoading(true)
     setError(null)
+    setReview(null)
     try {
-      const res = await checkPdfV2(file)
-      setAuditResult(res)
-      setSimFacts(res.plan_facts)
-      setSimEvaluation(res.evaluation || null)
+      showResult(await checkPdfV2(file))
       toast('Plan checked.', 'ok')
     } catch (err) {
-      setError(err.message || 'Check failed')
-      toast(`Check failed: ${err.message}`, 'danger')
+      const missing = err.status === 422 ? err.detail?.missing_facts : null
+      if (Array.isArray(missing)) {
+        // The drawing does not state something every check needs: ask for it.
+        setAuditResult(null)
+        setReview({
+          facts: err.detail.extracted || {},
+          sources: err.detail.fact_sources || {},
+          needed: missing,
+          message: err.message,
+        })
+        toast('Some facts are not on the drawing. Enter them to check the plan.', 'warn')
+      } else {
+        setError(err.message || 'Check failed')
+        toast(`Check failed: ${err.message}`, 'danger')
+      }
     } finally {
       setLoading(false)
     }
   }
 
+  const openReview = () => {
+    setReview(
+      auditResult
+        ? {
+            facts: auditResult.plan_facts,
+            sources,
+            needed: evaluation?.missing_facts || [],
+            message: null,
+          }
+        : { facts: {}, sources: {}, needed: [], message: null }
+    )
+  }
+
+  const checkReviewedFacts = async ({ facts: reviewed, factSources }) => {
+    setCheckingFacts(true)
+    try {
+      showResult(
+        await checkFactsV2({ facts: reviewed, factSources, documentName: file?.name || null })
+      )
+      setReview(null)
+      setError(null)
+      toast('Checked with the reviewed facts.', 'ok')
+    } catch (err) {
+      toast(`Check failed: ${err.message}`, 'danger')
+    } finally {
+      setCheckingFacts(false)
+    }
+  }
+
   const handleDownloadPdf = async () => {
-    if (!file) return
+    if (!auditResult) return
     try {
       toast('Generating the self-assessment PDF…', 'ok')
-      await exportPdfReportV2(file)
+      await exportFactsReportV2({
+        facts: auditResult.plan_facts,
+        factSources: sources,
+        documentName: file?.name || null,
+      })
       toast('Self-assessment PDF downloaded.', 'ok')
     } catch (err) {
       toast(err.message || 'Export error', 'danger')
@@ -195,7 +276,7 @@ export default function VisualWorkbench() {
     if (!auditResult) return
     setSimFacts(auditResult.plan_facts)
     setSimEvaluation(evaluation)
-    toast('Simulator reset to the values read from the drawing.', 'ok')
+    toast('Simulator reset to the checked values.', 'ok')
   }
 
   const handleDownloadJson = () => {
@@ -305,10 +386,16 @@ export default function VisualWorkbench() {
                       setAuditResult(null)
                       setSimFacts(null)
                       setSimEvaluation(null)
+                      setReview(null)
                     }}
                     icon="x"
                   >
                     CLEAR SELECTION
+                  </Button>
+                )}
+                {!review && (
+                  <Button variant="ghost" size="sm" fullWidth onClick={openReview} icon="plus-square">
+                    {auditResult ? 'REVIEW FACTS' : 'ENTER FACTS BY HAND'}
                   </Button>
                 )}
               </div>
@@ -326,7 +413,20 @@ export default function VisualWorkbench() {
           </CardContent>
         </Card>
 
-        {!auditResult && !loading && (
+        {review && (
+          <FactsReview
+            key={JSON.stringify(review.facts)}
+            facts={review.facts}
+            sources={review.sources}
+            needed={review.needed}
+            message={review.message}
+            checking={checkingFacts}
+            onSubmit={checkReviewedFacts}
+            onCancel={() => setReview(null)}
+          />
+        )}
+
+        {!auditResult && !loading && !review && (
           <EmptyState
             icon="drafting-compass"
             eyebrow="READY FOR ANALYSIS"
@@ -368,7 +468,12 @@ export default function VisualWorkbench() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 w-full md:w-auto">
+              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                {status === 'incomplete' && !review && (
+                  <Button variant="outline" size="sm" onClick={openReview} icon="plus-square">
+                    ENTER MISSING FACTS
+                  </Button>
+                )}
                 <Button variant="secondary" size="sm" onClick={handleDownloadPdf} icon="download">
                   DOWNLOAD PDF
                 </Button>
@@ -386,21 +491,42 @@ export default function VisualWorkbench() {
                       <Icon name="layers" />
                       <span>Area Schedule Data</span>
                     </CardTitle>
-                    <span className="text-[9px] mono text-ink-3">READ FROM THE DRAWING</span>
+                    <span className="text-[9px] mono text-ink-3">FACTS CHECKED</span>
                   </CardHeader>
                   <CardContent className="space-y-4">
                     <div className="grid grid-cols-2 gap-3 text-xs">
-                      <Fact label="Plot Extent">
+                      <Fact label="Local Body" source={sources.jurisdiction}>
+                        {GROUP_NAMES[facts.jurisdiction] || facts.jurisdiction}
+                      </Fact>
+                      <Fact label="Occupancy" source={sources.occupancy}>
+                        Group {facts.occupancy}
+                        {facts.occupancy_subtype && (
+                          <span className="text-ink-2 font-normal ml-1">
+                            ({facts.occupancy_subtype.replace(/_/g, ' ')})
+                          </span>
+                        )}
+                      </Fact>
+                      <Fact label="Plot Extent" source={sources.plot_area_sqm}>
                         {facts.plot_area_sqm} m²
                         <span className="text-ink-2 font-normal ml-1">
                           ({(facts.plot_area_sqm / 40.4686).toFixed(2)} cents)
                         </span>
                       </Fact>
-                      <Fact label="Built-up Area">{facts.built_up_area_sqm} m²</Fact>
-                      <Fact label="Total Floor Area" missing={facts.total_floor_area_sqm == null}>
+                      <Fact label="Built-up Area" source={sources.built_up_area_sqm}>
+                        {facts.built_up_area_sqm} m²
+                      </Fact>
+                      <Fact
+                        label="Total Floor Area"
+                        missing={facts.total_floor_area_sqm == null}
+                        source={sources.total_floor_area_sqm}
+                      >
                         {facts.total_floor_area_sqm} m²
                       </Fact>
-                      <Fact label="Ground Coverage">
+                      <Fact
+                        label="Ground Coverage"
+                        missing={facts.ground_coverage_sqm == null}
+                        source={sources.ground_coverage_sqm}
+                      >
                         {facts.ground_coverage_sqm} m²
                         <span className="text-ink-2 font-normal ml-1">
                           ({formatValue(evaluation?.coverage_percent, '%')})
@@ -414,16 +540,42 @@ export default function VisualWorkbench() {
                             : '(total floor area)'}
                         </span>
                       </Fact>
-                      <Fact label="Height & Floors">
-                        {facts.building_height_m} m ({facts.number_of_floors} floors)
+                      <Fact
+                        label="Height"
+                        missing={facts.building_height_m == null}
+                        source={sources.building_height_m}
+                      >
+                        {facts.building_height_m} m
+                      </Fact>
+                      <Fact
+                        label="Floors"
+                        missing={facts.number_of_floors == null}
+                        source={sources.number_of_floors}
+                      >
+                        {facts.number_of_floors}
                       </Fact>
                       {facts.jurisdiction === 'panchayat' && (
-                        <Fact label="Panchayat Category" missing={!facts.panchayat_category}>
+                        <Fact
+                          label="Panchayat Category"
+                          missing={!facts.panchayat_category}
+                          source={sources.panchayat_category}
+                        >
                           Category {facts.panchayat_category}
                         </Fact>
                       )}
-                      <Fact label="Dwelling Units" missing={facts.dwelling_units == null}>
+                      <Fact
+                        label="Dwelling Units"
+                        missing={facts.dwelling_units == null}
+                        source={sources.dwelling_units}
+                      >
                         {facts.dwelling_units}
+                      </Fact>
+                      <Fact
+                        label="Parking Provided"
+                        missing={facts.parking_slots_provided == null}
+                        source={sources.parking_slots_provided}
+                      >
+                        {facts.parking_slots_provided} spaces
                       </Fact>
                     </div>
 
@@ -440,7 +592,11 @@ export default function VisualWorkbench() {
                         ].map(([label, value]) => (
                           <div key={label} className="p-2 bg-surface-2 border border-line">
                             <div className="text-[9px] mono text-ink-3">{label}</div>
-                            <div className="font-bold text-ink mt-0.5 mono">{value} m</div>
+                            {value == null ? (
+                              <div className="text-ink-3 italic mt-0.5 mono">Not stated</div>
+                            ) : (
+                              <div className="font-bold text-ink mt-0.5 mono">{value} m</div>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -617,7 +773,9 @@ export default function VisualWorkbench() {
                           ['Rear Setback', 'rear_setback_m', 'rear_yard', 0, 8],
                           ['Side Setback 1', 'side_setback_1_m', 'side_yard_1', 0, 8],
                           ['Side Setback 2', 'side_setback_2_m', 'side_yard_2', 0, 8],
-                        ].map(([label, field, id, min, max]) => (
+                        ]
+                          .filter(([, field]) => simFacts[field] != null)
+                          .map(([label, field, id, min, max]) => (
                           <Slider
                             key={field}
                             label={label}
@@ -630,30 +788,40 @@ export default function VisualWorkbench() {
                             onChange={(v) => updateSimParam(field, v)}
                           />
                         ))}
-                        <Slider
-                          label="Building Height"
-                          value={simFacts.building_height_m}
-                          min={3}
-                          max={40}
-                          step={0.5}
-                          unit="m"
-                          onChange={(v) => updateSimParam('building_height_m', v)}
-                        />
-                        <Slider
-                          label="Ground Coverage"
-                          value={simFacts.ground_coverage_sqm}
-                          min={10}
-                          max={Math.max(simFacts.plot_area_sqm, simFacts.ground_coverage_sqm)}
-                          step={1}
-                          unit="m²"
-                          baseline={
-                            simEvaluation?.max_coverage_percent != null
-                              ? `Max: ${simEvaluation.max_coverage_percent} %`
-                              : null
-                          }
-                          onChange={(v) => updateSimParam('ground_coverage_sqm', v)}
-                        />
+                        {simFacts.building_height_m != null && (
+                          <Slider
+                            label="Building Height"
+                            value={simFacts.building_height_m}
+                            min={3}
+                            max={40}
+                            step={0.5}
+                            unit="m"
+                            onChange={(v) => updateSimParam('building_height_m', v)}
+                          />
+                        )}
+                        {simFacts.ground_coverage_sqm != null && (
+                          <Slider
+                            label="Ground Coverage"
+                            value={simFacts.ground_coverage_sqm}
+                            min={10}
+                            max={Math.max(simFacts.plot_area_sqm, simFacts.ground_coverage_sqm)}
+                            step={1}
+                            unit="m²"
+                            baseline={
+                              simEvaluation?.max_coverage_percent != null
+                                ? `Max: ${simEvaluation.max_coverage_percent} %`
+                                : null
+                            }
+                            onChange={(v) => updateSimParam('ground_coverage_sqm', v)}
+                          />
+                        )}
                       </div>
+                      {SIM_FIELDS.some((f) => simFacts[f] == null) && (
+                        <p className="text-[11px] text-ink-3">
+                          Facts the plan does not state are not simulated. Enter them under
+                          Review facts first.
+                        </p>
+                      )}
 
                       <div className="pt-3 border-t border-line grid grid-cols-3 gap-3 text-center">
                         <div className="p-2.5 bg-surface-2 border border-line">

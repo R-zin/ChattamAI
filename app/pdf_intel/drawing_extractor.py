@@ -45,66 +45,86 @@ def _has_word(keywords: list[str], text: str) -> bool:
     return False
 
 
+# "Occupancy: Group A1", "GROUP F", "Occupancy - B" ...
+_EXPLICIT_GROUP = re.compile(
+    r"(?:occupancy(?:\s*group)?|group)\s*[:\-]?\s*(?:group\s*)?"
+    r"(A1|A2|B|C|D1|D|E|F|G1|G2|G3|H|I|J)\b",
+    re.IGNORECASE,
+)
+
+# Keyword hints, most specific first. Generic room words ("hall", "office"
+# alone in a house plan) are left out: they appear on most residential plans.
+_KEYWORDS = (
+    (
+        OccupancyGroup.F_MERCANTILE,
+        ["commercial building", "mercantile", "shopping", "shop building", "mall"],
+    ),
+    (OccupancyGroup.E_OFFICE, ["office building", "administrative building"]),
+    (
+        OccupancyGroup.B_EDUCATIONAL,
+        ["school", "college", "educational", "kindergarten"],
+    ),
+    (OccupancyGroup.C_MEDICAL, ["hospital", "clinic", "nursing home", "dispensary"]),
+    (
+        OccupancyGroup.D_ASSEMBLY,
+        [
+            "auditorium",
+            "assembly",
+            "theatre",
+            "convention centre",
+            "community hall",
+            "marriage hall",
+            "wedding hall",
+        ],
+    ),
+    (OccupancyGroup.H_STORAGE, ["warehouse", "godown"]),
+    (OccupancyGroup.G1_INDUSTRIAL_NON_HAZARDOUS, ["industrial", "factory"]),
+    (OccupancyGroup.A2_SPECIAL_RESIDENTIAL, ["hostel", "lodge", "dormitory"]),
+    (
+        OccupancyGroup.A1_RESIDENTIAL,
+        ["residential", "residence", "villa", "dwelling", "house"],
+    ),
+)
+
+
 def classify_text_metadata(text: str) -> Dict[str, Any]:
-    """Extract jurisdiction and occupancy from text."""
+    """Jurisdiction and occupancy as the drawing states them (None if it does not).
+
+    ``*_source`` says how each was found: ``title block`` when stated outright
+    (e.g. "Group A1", "Grama Panchayat"), ``title block keyword`` when only
+    guessed from wording such as "villa"; those need the user's confirmation.
+    """
     lower = text.lower()
 
-    # 1. Jurisdiction detection
     jurisdiction = None
     if _has_word(["corporation", "municipality", "kmbr", "municipal"], lower):
         jurisdiction = Jurisdiction.MUNICIPALITY
     elif _has_word(["panchayat", "grama panchayat", "kpbr"], lower):
         jurisdiction = Jurisdiction.PANCHAYAT
 
-    # 2. Occupancy Classification (checked with word boundaries)
     occupancy = None
-    if _has_word(
-        ["commercial", "mercantile", "shops", "shop", "mall", "shopping", "group f"],
-        lower,
-    ):
-        occupancy = OccupancyGroup.F_MERCANTILE
-    elif _has_word(["office", "administrative", "commercial office", "group e"], lower):
-        occupancy = OccupancyGroup.E_OFFICE
-    elif _has_word(
-        ["school", "college", "educational", "kindergarten", "group b"], lower
-    ):
-        occupancy = OccupancyGroup.B_EDUCATIONAL
-    elif _has_word(
-        ["hospital", "clinic", "nursing home", "dispensary", "group c"], lower
-    ):
-        occupancy = OccupancyGroup.C_MEDICAL
-    elif _has_word(["auditorium", "assembly", "theatre", "hall", "group d"], lower):
-        occupancy = OccupancyGroup.D_ASSEMBLY
-    elif _has_word(["warehouse", "godown", "storage", "group h"], lower):
-        occupancy = OccupancyGroup.H_STORAGE
-    elif _has_word(["industrial", "factory", "workshop", "group g"], lower):
-        occupancy = OccupancyGroup.G1_INDUSTRIAL_NON_HAZARDOUS
-    elif _has_word(["hostel", "boarding", "dormitory", "group a2"], lower):
-        occupancy = OccupancyGroup.A2_SPECIAL_RESIDENTIAL
-    elif _has_word(
-        [
-            "residential",
-            "residence",
-            "villa",
-            "dwelling",
-            "house",
-            "group a1",
-            "group a",
-        ],
-        lower,
-    ):
-        occupancy = OccupancyGroup.A1_RESIDENTIAL
+    occupancy_source = None
+    explicit = _EXPLICIT_GROUP.search(text)
+    if explicit:
+        occupancy = OccupancyGroup(explicit.group(1).upper())
+        occupancy_source = "title block"
+    else:
+        for group, words in _KEYWORDS:
+            if _has_word(words, lower):
+                occupancy = group
+                occupancy_source = "title block keyword"
+                break
 
-    # 3. Drawing Scale
     scale_match = re.search(
         r"scale\s*[:=]?\s*([0-9]+\s*:\s*[0-9]+)", text, re.IGNORECASE
     )
-    scale = scale_match.group(1).replace(" ", "") if scale_match else "1:100"
 
     return {
-        "jurisdiction": jurisdiction or Jurisdiction.PANCHAYAT,
-        "occupancy": occupancy or OccupancyGroup.A1_RESIDENTIAL,
-        "drawing_scale": scale,
+        "jurisdiction": jurisdiction,
+        "jurisdiction_source": "title block" if jurisdiction else None,
+        "occupancy": occupancy,
+        "occupancy_source": occupancy_source,
+        "drawing_scale": scale_match.group(1).replace(" ", "") if scale_match else None,
         "has_explicit_jurisdiction": jurisdiction is not None,
-        "has_explicit_occupancy": occupancy is not None,
+        "has_explicit_occupancy": occupancy_source == "title block",
     }

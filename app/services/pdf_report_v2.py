@@ -221,6 +221,48 @@ def _requirement(check: RuleCheck) -> str:
     return f"{word} {_number(check.required_value, check.unit)}"
 
 
+# Fact -> unit, in the order the report lists them.
+_FACT_UNITS = (
+    ("plot_area_sqm", "m2"),
+    ("built_up_area_sqm", "m2"),
+    ("total_floor_area_sqm", "m2"),
+    ("ground_coverage_sqm", "m2"),
+    ("building_height_m", "m"),
+    ("number_of_floors", ""),
+    ("dwelling_units", ""),
+    ("road_width_m", "m"),
+    ("front_setback_m", "m"),
+    ("rear_setback_m", "m"),
+    ("side_setback_1_m", "m"),
+    ("side_setback_2_m", "m"),
+    ("parking_slots_provided", ""),
+)
+_SOURCE_TEXT = {
+    "entered": "entered by the applicant",
+    "area statement": "read from the area statement",
+    "OCR": "read from the scanned drawing (OCR)",
+    "title block": "read from the title block",
+    "title block keyword": "inferred from title block wording",
+    "vision model": "read by a vision model",
+}
+
+
+def _fact_rows(facts: PlanFacts, sources: Dict[str, str]) -> List[str]:
+    """One line per fact: value and source, or "not stated"."""
+    rows = []
+    for key, unit in _FACT_UNITS:
+        value = getattr(facts, key)
+        label = FACT_LABELS.get(key, key.replace("_", " "))
+        label = label[:1].upper() + label[1:]
+        if value is None:
+            rows.append(f"{label}: not stated")
+            continue
+        text = f"{value:g} {unit}".strip() if isinstance(value, float) else str(value)
+        source = _SOURCE_TEXT.get(sources.get(key, ""))
+        rows.append(f"{label}: {text}" + (f" ({source})" if source else ""))
+    return rows
+
+
 def _wrapped(c: "PDFReportCanvas", text: str, x: float, width: int, **style) -> None:
     """Draw ``text`` wrapped below the current position (baseline 8 pt down)."""
     for line in textwrap.wrap(text, width=width):
@@ -234,6 +276,7 @@ def generate_compliance_pdf_report_v2(
     evaluation: ComplianceEvaluation,
     remediations: Optional[List[Dict[str, Any]]] = None,
     document_title: str = "Architectural Building Plan",
+    fact_sources: Optional[Dict[str, str]] = None,
 ) -> bytes:
     """Generate the advisory KBR self-assessment report for a plan.
 
@@ -371,6 +414,15 @@ def generate_compliance_pdf_report_v2(
             c.draw_text(f"  - {FACT_LABELS.get(fact, fact)}", m + 6, c.y, size=8.5)
             c.y -= 12
         c.y -= 8
+
+    # The facts the checks used, and where each came from
+    c.ensure_space(40)
+    c.draw_text(f"{section}. PLAN FACTS USED", m, c.y, font="F2", size=10)
+    section += 1
+    c.y -= 14
+    for line in _fact_rows(facts, fact_sources or {}):
+        _wrapped(c, line, m + 6, 110, font="F1", size=8, r=0.2, g=0.2, b=0.2)
+    c.y -= 8
 
     # Provisions applied
     c.ensure_space(45)

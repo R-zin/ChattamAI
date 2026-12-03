@@ -1,7 +1,9 @@
 """LangGraph Multi-Agent Orchestrator for ChattamAI 2.0.
 
 Cooperative cyclical workflow:
-1. Intake & Extract (Architectural PDF or text) -> PlanFacts
+1. Intake & Extract (architectural PDF, or facts the user reviewed) -> PlanFacts.
+   Nothing the drawing does not state is filled in; when a required fact is
+   missing, MissingPlanFacts (app.pdf_intel.normalizer) stops the run.
 2. Classifier Agent -> Determines statutory Jurisdiction & Occupancy Group
 3. Symbolic Evaluator Node -> Zero-hallucination mathematical compliance checks
 4. Statutory Critic Node -> Concession & legal exception validator (suppresses false positives)
@@ -19,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, TypedDict
 from langgraph.graph import END, StateGraph
 
-from app.pdf_intel.normalizer import build_plan_facts_from_pdf
+from app.pdf_intel.normalizer import read_plan_facts_from_pdf
 from app.rag.agents.classifier import classify_submission
 from app.rag.agents.remediation import generate_remediations
 from app.rag.agents.statutory_critic import critique_violations
@@ -27,7 +29,7 @@ from app.rag.graph import _extract_json
 from app.rag.llm import get_verifier_client
 from app.rag.prompts import SYSTEM_DOUBLE_CHECK, build_verify_user
 from app.rules.evaluator import evaluate_plan_facts
-from app.rules.models import Jurisdiction, OccupancyGroup, PlanFacts, RuleViolation
+from app.rules.models import PlanFacts, RuleViolation
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ class MultiAgentComplianceState(TypedDict, total=False):
     pdf_path: Optional[str]
     plan_text: Optional[str]
     plan_facts: Optional[PlanFacts]
+    fact_sources: Optional[Dict[str, str]]
     drawing_facts: Optional[Any]
     classification: Optional[Dict[str, Any]]
     symbolic_result: Optional[Dict[str, Any]]
@@ -51,38 +54,22 @@ MultiAgentState = MultiAgentComplianceState
 
 
 async def node_intake_and_extract(state: MultiAgentComplianceState) -> Dict[str, Any]:
-    """Extract structured PlanFacts from architectural PDF or text input."""
+    """PlanFacts from the drawing PDF, or the facts the user reviewed."""
     t0 = time.perf_counter()
+    sources = dict(state.get("fact_sources") or {})
     if state.get("plan_facts") is not None:
         facts = state["plan_facts"]
     elif state.get("pdf_path"):
-        pdf_p = Path(state["pdf_path"])
-        facts = await asyncio.to_thread(build_plan_facts_from_pdf, pdf_p)
-    else:
-        # Fallback default plan facts from text
-        from app.pdf_intel.drawing_extractor import classify_text_metadata
-
-        text = state.get("plan_text", "")
-        meta = classify_text_metadata(text)
-        facts = PlanFacts(
-            jurisdiction=meta.get("jurisdiction") or Jurisdiction.PANCHAYAT,
-            occupancy=meta.get("occupancy") or OccupancyGroup.A1_RESIDENTIAL,
-            plot_area_sqm=200.0,
-            built_up_area_sqm=180.0,
-            ground_coverage_sqm=90.0,
-            building_height_m=8.0,
-            number_of_floors=2,
-            road_width_m=4.0,
-            front_setback_m=3.0,
-            rear_setback_m=1.8,
-            side_setback_1_m=1.4,
-            side_setback_2_m=1.2,
-            parking_slots_provided=1,
+        facts, sources = await asyncio.to_thread(
+            read_plan_facts_from_pdf, Path(state["pdf_path"])
         )
+    else:
+        raise ValueError("The compliance graph needs plan facts or a drawing PDF.")
 
     elapsed = round((time.perf_counter() - t0) * 1000, 2)
     return {
         "plan_facts": facts,
+        "fact_sources": sources,
         "telemetry": {"intake_ms": elapsed},
     }
 
@@ -322,9 +309,10 @@ def node_synthesizer(state: MultiAgentComplianceState) -> Dict[str, Any]:
     else:
         summary = (
             f"No issues found in the checks run against {rules} for Group "
-            f"{facts.occupancy.value}. Ground coverage is "
-            f"{(facts.ground_coverage_sqm / facts.plot_area_sqm) * 100:.1f}%."
+            f"{facts.occupancy.value}."
         )
+        if symbolic.get("coverage_percent") is not None:
+            summary += f" Ground coverage is {symbolic['coverage_percent']:.1f}%."
     if concessions:
         summary += f" Provisions applied: {'; '.join(concessions)}."
 

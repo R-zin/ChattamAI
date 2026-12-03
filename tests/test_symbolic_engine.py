@@ -226,6 +226,7 @@ def test_yards_rise_by_half_a_metre_per_three_metres_above_ten():
     resp = client.post(
         "/api/v2/rules/setbacks-lookup",
         json={
+            "jurisdiction": "panchayat",
             "occupancy": "A1",
             "building_height_m": 16.0,  # 6 m above 10 m -> 2 steps -> +1.0 m
             "built_up_area_sqm": 900.0,
@@ -247,6 +248,7 @@ def test_height_increment_stops_when_the_minimum_reaches_16_m():
     resp = client.post(
         "/api/v2/rules/setbacks-lookup",
         json={
+            "jurisdiction": "panchayat",
             "occupancy": "J",
             "building_height_m": 70.0,
             "built_up_area_sqm": 5000.0,
@@ -261,6 +263,7 @@ def test_lookup_without_a_matching_row_is_422():
     resp = client.post(
         "/api/v2/rules/setbacks-lookup",
         json={
+            "jurisdiction": "panchayat",
             "occupancy": "G3",
             "occupancy_subtype": "livestock_birds",
             "building_height_m": 5.0,
@@ -269,6 +272,18 @@ def test_lookup_without_a_matching_row_is_422():
         },
     )
     assert resp.status_code == 422
+    assert "no row" in resp.json()["detail"]
+
+
+def test_lookup_requires_jurisdiction_and_occupancy():
+    body = {
+        "building_height_m": 7.0,
+        "built_up_area_sqm": 150.0,
+        "plot_area_sqm": 300.0,
+    }
+    assert client.post("/api/v2/rules/setbacks-lookup", json=body).status_code == 422
+    body["occupancy"] = "A1"
+    assert client.post("/api/v2/rules/setbacks-lookup", json=body).status_code == 422
 
 
 def test_front_yard_below_the_minimum_fails_with_deficit():
@@ -618,3 +633,79 @@ def test_statutory_critic_passes_the_engine_findings_through():
     assert critic["active_violations"] == ev.violations
     assert critic["exonerated_violations"] == []
     assert critic["status"] == "fail" and critic["is_compliant"] is False
+
+
+# -- unstated facts are never filled in ---------------------------------------------------
+MINIMAL = dict(
+    jurisdiction="panchayat",
+    occupancy="A1",
+    plot_area_sqm=250.0,
+    built_up_area_sqm=180.0,
+)
+
+
+def test_unstated_dimensions_are_reported_not_assumed():
+    ev = evaluate_plan_facts(PlanFacts(**MINIMAL))
+    by_id = checks(ev)
+    assert ev.status == "incomplete" and ev.violations == []
+    assert by_id["coverage"].missing_facts == ["ground_coverage_sqm"]
+    for cid, fact in (
+        ("front_yard", "front_setback_m"),
+        ("rear_yard", "rear_setback_m"),
+        ("side_yard_1", "side_setback_1_m"),
+        ("side_yard_2", "side_setback_2_m"),
+    ):
+        assert by_id[cid].status == "needs_input" and by_id[cid].missing_facts == [fact]
+    assert ev.coverage_percent is None and ev.parking_slots_provided is None
+
+
+def test_jurisdiction_and_occupancy_have_no_defaults():
+    for missing in ("jurisdiction", "occupancy"):
+        facts = {k: v for k, v in MINIMAL.items() if k != missing}
+        with pytest.raises(ValidationError):
+            PlanFacts(**facts)
+
+
+def test_unstated_height_fails_only_below_the_base_minimum():
+    yards = dict(front_setback_m=3.2, rear_setback_m=1.6, side_setback_2_m=1.0)
+    short = checks(evaluate(building_height_m=None, side_setback_1_m=0.8, **yards))
+    assert short["side_yard_1"].status == "needs_input"  # a 0.5 m reduction may apply
+    assert "building_height_m" in short["side_yard_1"].missing_facts
+    below = checks(evaluate(building_height_m=None, front_setback_m=1.5))
+    assert below["front_yard"].status == "fail"  # below 1.8 m at any height
+    met = checks(evaluate(building_height_m=None))
+    assert met["front_yard"].status == "needs_input"
+    assert met["front_yard"].missing_facts[0] == "building_height_m"
+    deep = checks(
+        evaluate(building_height_m=None, rear_setback_m=16.0, rear_setback_avg_m=16.5)
+    )
+    assert deep["rear_yard"].status == "pass"  # meets the 16 m cap whatever the height
+
+
+def test_unstated_parking_spaces_need_input_when_parking_applies():
+    apartment = dict(
+        dwelling_units=4, dwelling_unit_floor_areas_sqm=[70.0, 70.0, 100.0, 200.0]
+    )
+    park = checks(evaluate(parking_slots_provided=None, **apartment))["parking"]
+    assert park.status == "needs_input"
+    assert park.missing_facts == ["parking_slots_provided"]
+    assert park.required_value == 5
+    house = checks(evaluate(parking_slots_provided=None))["parking"]
+    assert house.status == "not_applicable"
+
+
+def test_small_plot_limits_need_floors_and_height():
+    ev = evaluate(
+        plot_area_sqm=110.0,
+        built_up_area_sqm=150.0,
+        ground_coverage_sqm=80.0,
+        number_of_floors=None,
+        building_height_m=None,
+        front_setback_m=1.8,
+        rear_setback_m=1.0,
+        side_setback_1_m=0.6,
+        side_setback_2_m=0.6,
+    )
+    by_id = checks(ev)
+    assert by_id["small_plot_floors"].missing_facts == ["number_of_floors"]
+    assert by_id["small_plot_height"].missing_facts == ["building_height_m"]

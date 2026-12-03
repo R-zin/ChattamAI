@@ -50,7 +50,8 @@ def _persist_report(
     """Best-effort write of one check result to the ``report`` table.
 
     Opens its own short-lived session (the existing ``SessionLocal`` pattern),
-    derives status from the violations, and NEVER raises — a missing/unreachable
+    derives status (``derive_status``: the engine status when the result has
+    one, ``insufficient`` when no rule was retrieved), and NEVER raises — a missing/unreachable
     DB must not break the check response. Failures are logged, not propagated.
     """
     try:
@@ -69,7 +70,12 @@ def _persist_report(
             violations=result.get("violations"),
             retrieved_rules=result.get("retrieved_rules"),
             verification=verification_data,
-            status=derive_status(result.get("violations"), error=result.get("error")),
+            status=derive_status(
+                result.get("violations"),
+                error=result.get("error"),
+                engine_status=result.get("status"),
+                evidence=bool(result.get("retrieved_rules")),
+            ),
             user_id=user_id,
         )
         db = SessionLocal()

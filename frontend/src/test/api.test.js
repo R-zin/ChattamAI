@@ -72,7 +72,7 @@ describe('authenticated requests', () => {
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-123')
   })
 
-  it('PDF certificate export sends the bearer token', async () => {
+  it('PDF self-assessment export sends the bearer token and fact sources', async () => {
     const data = await loadData()
     data.setToken('tok-456')
     fetchMock.mockReturnValue(
@@ -82,10 +82,15 @@ describe('authenticated requests', () => {
     URL.revokeObjectURL = vi.fn()
     // jsdom cannot navigate to a blob: URL; the download click itself is not under test.
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await data.exportPdfReportV2(new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' }))
+    await data.exportFactsReportV2({
+      facts: { jurisdiction: 'panchayat', occupancy: 'A1', plot_area_sqm: 250, built_up_area_sqm: 180 },
+      factSources: { occupancy: 'entered' },
+      documentName: 'plan.pdf',
+    })
     const [url, opts] = fetchMock.mock.calls[0]
-    expect(url).toBe('/api/v2/check/pdf/export-report')
+    expect(url).toBe('/api/v2/reports/pdf')
     expect(opts.headers.Authorization).toBe('Bearer tok-456')
+    expect(JSON.parse(opts.body).fact_sources).toEqual({ occupancy: 'entered' })
     expect(click).toHaveBeenCalledOnce()
     click.mockRestore()
   })
@@ -125,6 +130,7 @@ describe('no fallback data', () => {
         { report_id: 3, status: 'fail', violations: [{}, {}], plan_text: 'plan A', created_at: '2026-11-01T10:00:00' },
         { report_id: 2, status: 'warning', violations: [{}] },
         { report_id: 1, status: 'pass', violations: [] },
+        { report_id: 0, status: 'incomplete', violations: [] },
       ])
     )
     const rows = await data.fetchReports()
@@ -132,9 +138,20 @@ describe('no fallback data', () => {
       [3, 'violation', 2],
       [2, 'review', 1],
       [1, 'compliant', 0],
+      [0, 'incomplete', 0],
     ])
     expect(rows[0].date).toBe('2026-11-01')
     expect(rows[1].project).toBe('Assessment #2')
+  })
+
+  it('a missing-facts 422 keeps its structured detail on the error', async () => {
+    const data = await loadData()
+    const detail = { message: 'The drawing does not state: occupancy.', missing_facts: ['occupancy'], extracted: {} }
+    fetchMock.mockReturnValue(json({ detail }, 422))
+    const err = await data.checkPdfV2(new File(['%PDF'], 'plan.pdf')).catch((e) => e)
+    expect(err.message).toBe('The drawing does not state: occupancy.')
+    expect(err.status).toBe(422)
+    expect(err.detail.missing_facts).toEqual(['occupancy'])
   })
 
   it('fetchReport loads one persisted report by id', async () => {

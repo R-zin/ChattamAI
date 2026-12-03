@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import fitz
 
 from app.config import get_settings
@@ -16,7 +16,7 @@ from app.pdf_intel.drawing_extractor import (
     classify_text_metadata,
     extract_title_block_info,
 )
-from app.rules.models import Jurisdiction, OccupancyGroup, PlanFacts
+from app.rules.models import Jurisdiction, PlanFacts
 
 logger = logging.getLogger(__name__)
 
@@ -52,101 +52,132 @@ def _ocr_scanned_pdf(pdf_path: Path) -> Optional[str]:
         return None
 
 
-def build_plan_facts_from_pdf(
+# Without these the engine cannot pick a rulebook, a Table 4 row or a Table 6 row.
+REQUIRED_FACTS: Tuple[str, ...] = (
+    "jurisdiction",
+    "occupancy",
+    "plot_area_sqm",
+    "built_up_area_sqm",
+)
+# If any of these is missing after reading the text, ask the vision model too.
+_VISION_TRIGGER = REQUIRED_FACTS + ("ground_coverage_sqm", "front_setback_m")
+
+# Facts the review form offers, in display order (all optional except REQUIRED_FACTS).
+REVIEW_FACTS: Tuple[str, ...] = REQUIRED_FACTS + (
+    "panchayat_category",
+    "occupancy_subtype",
+    "total_floor_area_sqm",
+    "ground_coverage_sqm",
+    "building_height_m",
+    "number_of_floors",
+    "dwelling_units",
+    "road_width_m",
+    "front_setback_m",
+    "rear_setback_m",
+    "side_setback_1_m",
+    "side_setback_2_m",
+    "parking_slots_provided",
+)
+
+_INT_FACTS = {"number_of_floors", "dwelling_units", "parking_slots_provided"}
+_PLAN_FIELDS = set(PlanFacts.model_fields)
+
+
+class MissingPlanFacts(ValueError):
+    """The drawing does not state a fact the check cannot run without."""
+
+    def __init__(
+        self,
+        missing: List[str],
+        extracted: Dict[str, Any],
+        sources: Dict[str, str],
+    ) -> None:
+        self.missing = list(missing)
+        self.extracted = dict(extracted)
+        self.sources = dict(sources)
+        super().__init__(
+            "The drawing does not state: "
+            + ", ".join(m.replace("_sqm", "").replace("_", " ") for m in missing)
+            + ". Enter these facts and check again."
+        )
+
+
+def _jsonable(values: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: (v.value if hasattr(v, "value") else v) for k, v in values.items()}
+
+
+def read_plan_values_from_pdf(
     pdf_path: Path,
     overrides: Optional[Dict[str, Any]] = None,
-) -> PlanFacts:
-    """Extract and normalize building parameters from an architectural drawing PDF.
+) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """Facts the drawing states, and where each came from. Nothing is assumed.
 
-    Combines:
-    - Area statement numerical schedule (coverage, built-up area, setbacks)
-    - Title block metadata (jurisdiction, occupancy classification)
-    - User overrides (if any passed via API request)
+    Sources: ``area statement``, ``OCR``, ``title block``, ``vision model`` or
+    ``entered`` (an override). A fact missing from the result is not stated.
     """
-    overrides = overrides or {}
+    overrides = {k: v for k, v in (overrides or {}).items() if v is not None}
     ocr_text = _ocr_scanned_pdf(pdf_path)
     if ocr_text:
         # Scanned drawing: run the same text parsers over the OCR output.
-        pdf_data = _extract_from_text(ocr_text)
-        pdf_data["source_pdf_page"] = 1
-        title_data = classify_text_metadata(ocr_text)
+        text_values = _extract_from_text(ocr_text)
+        text_values["source_pdf_page"] = 1
+        title = classify_text_metadata(ocr_text)
+        text_source = "OCR"
     else:
-        pdf_data = parse_pdf_area_statement(pdf_path)
-        title_data = extract_title_block_info(pdf_path)
+        text_values = parse_pdf_area_statement(pdf_path)
+        title = extract_title_block_info(pdf_path)
+        text_source = "area statement"
 
-    # Merge hierarchy: extracted title -> extracted area statement -> explicit user overrides
-    merged: Dict[str, Any] = {}
-    if title_data.get("has_explicit_jurisdiction"):
-        merged["jurisdiction"] = title_data["jurisdiction"]
-    if title_data.get("has_explicit_occupancy"):
-        merged["occupancy"] = title_data["occupancy"]
-    merged.update(pdf_data)
-    merged.update({k: v for k, v in overrides.items() if v is not None})
+    values: Dict[str, Any] = {}
+    sources: Dict[str, str] = {}
+    for key in ("jurisdiction", "occupancy"):
+        if title.get(key) is not None:
+            values[key] = title[key]
+            sources[key] = title.get(f"{key}_source") or "title block"
+    for key, value in text_values.items():
+        if key in _PLAN_FIELDS and value is not None:
+            values[key] = value
+            sources.setdefault(key, text_source)
+    if "source_pdf_page" in text_values:
+        values["source_pdf_page"] = text_values["source_pdf_page"]
 
-    # Validate essential parameters - no silent dummy fallbacks!
-    missing = []
-    if merged.get("plot_area_sqm") is None:
-        missing.append("plot_area_sqm")
-    if merged.get("ground_coverage_sqm") is None:
-        missing.append("ground_coverage_sqm")
-    if merged.get("built_up_area_sqm") is None:
-        missing.append("built_up_area_sqm")
-    if merged.get("front_setback_m") is None:
-        missing.append("front_setback_m")
-
-    if missing:
-        # If mandatory parameters could not be parsed via regex text extraction,
-        # attempt multimodal vision extraction with Nemotron-3.5-VL
+    if any(values.get(k) is None and k not in overrides for k in _VISION_TRIGGER):
         try:
-            from app.pdf_intel.vision_extractor import (
-                extract_plan_facts_with_nemotron_vl,
-            )
+            from app.pdf_intel.vision_extractor import extract_plan_values_with_vision
 
-            vision_facts = extract_plan_facts_with_nemotron_vl(pdf_path)
-            if vision_facts:
-                v_dict = vision_facts.model_dump()
-                for k, v in v_dict.items():
-                    if merged.get(k) is None and v is not None:
-                        merged[k] = v
-                merged.update({k: v for k, v in overrides.items() if v is not None})
-                missing = [m for m in missing if merged.get(m) is None]
-        except Exception as exc:
+            for key, value in (extract_plan_values_with_vision(pdf_path) or {}).items():
+                if (
+                    key in _PLAN_FIELDS
+                    and values.get(key) is None
+                    and value is not None
+                ):
+                    values[key] = value
+                    sources[key] = "vision model"
+        except Exception as exc:  # noqa: BLE001 - the text values still stand
             logger.warning("Vision extraction fallback failed: %s", exc)
 
-    if missing:
-        raise ValueError(
-            f"Failed to extract mandatory parameters from architectural PDF: {', '.join(missing)}. "
-            f"Please ensure the PDF contains a readable Area Statement schedule or provide parameter overrides."
-        )
+    for key, value in overrides.items():
+        if key in _PLAN_FIELDS:
+            values[key] = value
+            sources[key] = "entered"
+    return _consistent_values(values, sources), sources
 
-    plot_area = float(merged["plot_area_sqm"])
-    ground_cov = float(merged["ground_coverage_sqm"])
-    built_up = float(merged["built_up_area_sqm"])
-    height = float(merged.get("building_height_m") or 7.5)
-    floors = int(merged.get("number_of_floors") or 1)
-    road_width = float(merged.get("road_width_m") or 3.6)
-    front_sb = float(merged["front_setback_m"])
-    rear_sb = float(
-        merged.get("rear_setback_m")
-        if merged.get("rear_setback_m") is not None
-        else 1.5
-    )
-    side_sb1 = float(
-        merged.get("side_setback_1_m")
-        if merged.get("side_setback_1_m") is not None
-        else 1.2
-    )
-    side_sb2 = float(
-        merged.get("side_setback_2_m")
-        if merged.get("side_setback_2_m") is not None
-        else 1.0
-    )
-    parking = int(merged.get("parking_slots_provided") or 0)
 
-    jurisdiction = merged.get("jurisdiction") or Jurisdiction.PANCHAYAT
-    occupancy = merged.get("occupancy") or OccupancyGroup.A1_RESIDENTIAL
-    total_floor = merged.get("total_floor_area_sqm")
-    if total_floor is not None and float(total_floor) > built_up:
+def _consistent_values(
+    values: Dict[str, Any], sources: Dict[str, str]
+) -> Dict[str, Any]:
+    """Drop values that contradict each other instead of guessing which is right."""
+    out = dict(values)
+    for key in _INT_FACTS:
+        if out.get(key) is not None:
+            out[key] = int(out[key])
+    built_up = out.get("built_up_area_sqm")
+    total_floor = out.get("total_floor_area_sqm")
+    if (
+        built_up is not None
+        and total_floor is not None
+        and float(total_floor) > float(built_up)
+    ):
         # Total floor area is the built-up area less exclusions; a larger value
         # means one of the two was misread. Leave it unknown (the engine asks).
         logger.warning(
@@ -154,27 +185,39 @@ def build_plan_facts_from_pdf(
             total_floor,
             built_up,
         )
-        total_floor = None
-    category = merged.get("panchayat_category")
-    if Jurisdiction(jurisdiction) != Jurisdiction.PANCHAYAT:
-        category = None
+        out.pop("total_floor_area_sqm")
+        sources.pop("total_floor_area_sqm", None)
+    jurisdiction = out.get("jurisdiction")
+    if (
+        jurisdiction is not None
+        and Jurisdiction(jurisdiction) != Jurisdiction.PANCHAYAT
+    ):
+        out.pop("panchayat_category", None)
+        sources.pop("panchayat_category", None)
+    return out
 
-    return PlanFacts(
-        jurisdiction=jurisdiction,
-        occupancy=occupancy,
-        plot_area_sqm=plot_area,
-        ground_coverage_sqm=ground_cov,
-        built_up_area_sqm=built_up,
-        building_height_m=height,
-        number_of_floors=floors,
-        road_width_m=road_width,
-        front_setback_m=front_sb,
-        rear_setback_m=rear_sb,
-        side_setback_1_m=side_sb1,
-        side_setback_2_m=side_sb2,
-        parking_slots_provided=parking,
-        total_floor_area_sqm=float(total_floor) if total_floor is not None else None,
-        dwelling_units=merged.get("dwelling_units"),
-        panchayat_category=category,
-        source_pdf_page=merged.get("source_pdf_page", 1),
-    )
+
+def plan_facts_from_values(
+    values: Dict[str, Any], sources: Optional[Dict[str, str]] = None
+) -> PlanFacts:
+    """Validated PlanFacts, or MissingPlanFacts naming what must be entered."""
+    missing = [k for k in REQUIRED_FACTS if values.get(k) is None]
+    if missing:
+        raise MissingPlanFacts(missing, _jsonable(values), sources or {})
+    return PlanFacts(**{k: v for k, v in values.items() if k in _PLAN_FIELDS})
+
+
+def read_plan_facts_from_pdf(
+    pdf_path: Path,
+    overrides: Optional[Dict[str, Any]] = None,
+) -> Tuple[PlanFacts, Dict[str, str]]:
+    values, sources = read_plan_values_from_pdf(pdf_path, overrides)
+    return plan_facts_from_values(values, sources), sources
+
+
+def build_plan_facts_from_pdf(
+    pdf_path: Path,
+    overrides: Optional[Dict[str, Any]] = None,
+) -> PlanFacts:
+    """PlanFacts from a drawing: only what it states (MissingPlanFacts otherwise)."""
+    return read_plan_facts_from_pdf(pdf_path, overrides)[0]

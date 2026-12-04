@@ -9,18 +9,23 @@ import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
 from sqlalchemy.orm import Session
 
-from app.amendments.fetcher import FetchError, fetch_pdf
+from app.amendments.fetcher import FetchError, fetch_json, fetch_pdf
 from app.amendments.parser import parse_notification_pdf
-from app.amendments.sources import candidate_urls
+from app.amendments.sources import (
+    LSGD_GAZETTE_FEED,
+    candidate_urls,
+    parse_gazette_feed,
+)
 from app.config import get_settings
 from app.services.amendment_model import (
     STATUS_APPROVED,
+    STATUS_COVERED,
     STATUS_PENDING,
     STATUS_PRESENT,
     STATUS_REJECTED,
@@ -77,21 +82,95 @@ def _corpus_hashes() -> Dict[str, str]:
     return out
 
 
+def go_numbers(doc: AmendmentDocument) -> List[str]:
+    """The G.O. numbers of every notification in ``doc``."""
+    return [g.strip() for g in (doc.go_number or "").split(",") if g.strip()]
+
+
+def _label(doc: AmendmentDocument) -> str:
+    return f"{doc.filename} ({doc.status})"
+
+
+def _classify(
+    db: Session, url: str, gos: List[str]
+) -> Tuple[Optional[str], Optional[str]]:
+    """Whether a new document's notifications are already held or superseded.
+
+    Compares G.O. numbers with documents from *other* URLs (a new version at
+    the same URL is always reviewed) that have been staged, reviewed or found
+    in the corpus. Returns ``(status, note)``: ``superseded`` when every
+    notification has been superseded, ``covered`` when every one is held or
+    superseded, else ``(None, note)`` where the note lists any overlap so the
+    reviewer can avoid indexing the same rules twice.
+    """
+    if not gos:
+        return None, None
+    held: Dict[str, AmendmentDocument] = {}
+    replaced: Dict[str, AmendmentDocument] = {}
+    others = db.query(AmendmentDocument).filter(
+        AmendmentDocument.url != url,
+        AmendmentDocument.status.notin_((STATUS_COVERED, STATUS_SUPERSEDED)),
+    )
+    for row in others:
+        for go in go_numbers(row):
+            held.setdefault(go, row)
+        for old in row.supersedes or []:
+            replaced.setdefault(old, row)
+    if all(go in replaced for go in gos):
+        by = sorted({f"{replaced[g].go_number} ({replaced[g].filename})" for g in gos})
+        return STATUS_SUPERSEDED, "Superseded by " + "; ".join(by) + "."
+    if all(go in held or go in replaced for go in gos):
+        parts = [
+            f"{g} in {_label(held[g])}" if g in held else f"{g} superseded" for g in gos
+        ]
+        return STATUS_COVERED, "Every notification is already held: " + "; ".join(
+            parts
+        ) + "."
+    overlap = [f"{g} in {_label(held[g])}" for g in gos if g in held]
+    if overlap:
+        return None, "Also contains notifications already held: " + "; ".join(
+            overlap
+        ) + "."
+    return None, None
+
+
+def _discover(client: Optional[httpx.Client], summary: Dict[str, Any]) -> List[str]:
+    """Notification PDFs listed in the LSGD gazette feed (errors are recorded)."""
+    if not get_settings().amendment_discovery_enabled:
+        return []
+    try:
+        urls = parse_gazette_feed(fetch_json(LSGD_GAZETTE_FEED, client=client))
+    except FetchError as exc:
+        logger.warning("Amendment feed failed: %s", exc)
+        summary["errors"].append({"url": LSGD_GAZETTE_FEED, "error": str(exc)})
+        return []
+    summary["discovered"] = len(urls)
+    return urls
+
+
 def check_for_updates(
     db: Session, client: Optional[httpx.Client] = None
 ) -> Dict[str, Any]:
     """Fetch every candidate source; stage new or changed documents.
 
-    Never indexes anything: new versions land as ``pending_review`` (or
-    ``already_present`` when byte-identical to a corpus file). One failing
-    source does not stop the others. Returns a summary dict.
+    Never indexes anything: new versions land as ``pending_review``, or as
+    ``already_present`` (byte-identical to a corpus file), ``covered`` (every
+    notification already held by another document) or ``superseded``. One
+    failing source does not stop the others. Returns a summary dict.
     """
     if not _check_lock.acquire(blocking=False):
         return {"skipped": "a check is already running"}
-    summary: Dict[str, Any] = {"checked": 0, "new": [], "unchanged": 0, "errors": []}
+    summary: Dict[str, Any] = {
+        "checked": 0,
+        "discovered": 0,
+        "new": [],
+        "unchanged": 0,
+        "errors": [],
+    }
     try:
         corpus = _corpus_hashes()
-        for cand in candidate_urls():
+        discovered = _discover(client, summary)
+        for cand in candidate_urls(discovered=discovered):
             summary["checked"] += 1
             known = (
                 db.query(AmendmentDocument)
@@ -149,7 +228,12 @@ def check_for_updates(
                 doc.status = STATUS_PRESENT
                 doc.note = f"Identical to corpus file {corpus[fetched.sha256]}."
             else:
-                _staged_path(doc).write_bytes(fetched.content)
+                status, note = _classify(db, cand.url, meta.go_numbers)
+                doc.note = note
+                if status is not None:
+                    doc.status = status
+                else:
+                    _staged_path(doc).write_bytes(fetched.content)
             db.add(doc)
             db.commit()
             if doc.status == STATUS_PENDING:
@@ -231,16 +315,24 @@ def approve(
     target = data_dir / doc.filename
     needs_rebuild = target.exists()
 
-    # Retire documents this one supersedes (same rulebook, listed G.O. number).
+    # Retire indexed documents this one replaces: an older version at the same
+    # URL, or one whose notifications this one supersedes.
+    replaced = set(doc.supersedes or [])
+
+    def superseded(old: AmendmentDocument) -> bool:
+        gos = go_numbers(old)
+        return bool(gos) and all(go in replaced for go in gos)
+
     retired: List[AmendmentDocument] = []
+    stale: List[AmendmentDocument] = []
     for old in db.query(AmendmentDocument).filter(
-        AmendmentDocument.status == STATUS_APPROVED,
+        AmendmentDocument.status.in_((STATUS_APPROVED, STATUS_PENDING)),
         AmendmentDocument.id != doc.id,
     ):
-        same_url = old.url == doc.url
-        listed = bool(old.go_number) and old.go_number in (doc.supersedes or [])
-        if same_url or listed:
+        if old.status == STATUS_APPROVED and (old.url == doc.url or superseded(old)):
             retired.append(old)
+        elif old.status == STATUS_PENDING and superseded(old):
+            stale.append(old)  # never index a notification that is already replaced
 
     shutil.copy2(staged, target)
     for old in retired:
@@ -258,6 +350,11 @@ def approve(
             target.unlink(missing_ok=True)
         db.rollback()
         raise
+    label = doc.go_number or doc.filename
+    for old in stale:
+        old.status = STATUS_SUPERSEDED
+        old.note = f"Superseded by {label} before review."
+        _staged_path(old).unlink(missing_ok=True)
     doc.status = STATUS_APPROVED
     doc.reviewed_at = datetime.now(timezone.utc)
     doc.reviewed_by = reviewer

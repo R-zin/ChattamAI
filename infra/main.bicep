@@ -85,6 +85,26 @@ param llmProvider string = ''
 ])
 param embeddingProvider string = ''
 
+@description('Where rule vectors live: faiss (in the container, on the data volume) or pinecone (managed; needs pineconeApiKey). With pinecone, a fresh container restores the index from Pinecone instead of re-embedding the rulebook.')
+@allowed([
+  'faiss'
+  'pinecone'
+])
+param vectorStoreProvider string = 'faiss'
+
+@secure()
+@description('Pinecone API key (only used when vectorStoreProvider is pinecone).')
+param pineconeApiKey string = ''
+
+@description('Pinecone index name. Created (serverless, cosine, embedding dimension) when it does not exist.')
+param pineconeIndex string = 'chattamai-kbr'
+
+@description('Cloud for a Pinecone index the app creates (aws, gcp or azure; the Starter plan allows aws only).')
+param pineconeCloud string = 'aws'
+
+@description('Region for a Pinecone index the app creates (the Starter plan allows us-east-1 only).')
+param pineconeRegion string = 'us-east-1'
+
 @description('Accept image / image-only PDF floor plans (POST /api/check/plan-ocr).')
 param ocrEnabled bool = true
 
@@ -265,6 +285,10 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
           value: empty(anthropicApiKey) ? 'none' : anthropicApiKey
         }
         {
+          name: 'pinecone-api-key'
+          value: empty(pineconeApiKey) ? 'none' : pineconeApiKey
+        }
+        {
           name: 'admin-key'
           value: empty(adminKey) ? uniqueString(resourceGroup().id, secretKey, 'admin') : adminKey
         }
@@ -333,6 +357,26 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'INDEX_DIR'
               value: '/app/data/index'
+            }
+            {
+              name: 'VECTOR_STORE_PROVIDER'
+              value: vectorStoreProvider
+            }
+            {
+              name: 'PINECONE_API_KEY'
+              secretRef: 'pinecone-api-key'
+            }
+            {
+              name: 'PINECONE_INDEX'
+              value: pineconeIndex
+            }
+            {
+              name: 'PINECONE_CLOUD'
+              value: pineconeCloud
+            }
+            {
+              name: 'PINECONE_REGION'
+              value: pineconeRegion
             }
             {
               name: 'SECRET_KEY'

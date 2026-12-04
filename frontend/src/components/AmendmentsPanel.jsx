@@ -8,11 +8,16 @@ const STATUS_META = {
   pending_review: { label: 'AWAITING REVIEW', pill: 'pill-warn' },
   approved: { label: 'INDEXED', pill: 'pill-ok' },
   already_present: { label: 'ALREADY IN CORPUS', pill: 'pill-info' },
+  covered: { label: 'IN OTHER DOCUMENTS', pill: 'pill-info' },
   superseded: { label: 'SUPERSEDED', pill: 'pill-info' },
   rejected: { label: 'REJECTED', pill: 'pill-danger' },
 }
 
 const RULEBOOK = { kpbr: 'KPBR', kmbr: 'KMBR' }
+
+// "kmbr,kpbr" when one file carries notifications for both rulebooks.
+const rulebookLabel = (value) =>
+  String(value || '').split(',').map((b) => RULEBOOK[b.trim()]).filter(Boolean).join(' + ') || '—'
 
 /**
  * Official amendment sync: lists documents the backend found on LSGD sources and
@@ -125,7 +130,7 @@ export default function AmendmentsPanel({ onIndexed }) {
                       <div className="font-semibold">{r.title || r.filename}</div>
                       <a href={r.url} target="_blank" rel="noreferrer" className="text-[10px] mono text-ink-3 underline">{r.filename}</a>
                     </td>
-                    <td className="px-4 py-3.5 text-xs mono text-ink-2">{RULEBOOK[r.rulebook] || '—'}</td>
+                    <td className="px-4 py-3.5 text-xs mono text-ink-2">{rulebookLabel(r.rulebook)}</td>
                     <td className="px-4 py-3.5 text-xs mono text-ink-2">
                       {r.go_number ? `G.O. ${r.go_number}` : '—'}
                       {r.notification_date && <div className="text-[10px] text-ink-3">{r.notification_date}</div>}
@@ -134,6 +139,7 @@ export default function AmendmentsPanel({ onIndexed }) {
                     <td className="px-4 py-3.5"><Pill kind={meta.pill}>{meta.label}</Pill></td>
                     <td className="px-4 py-3.5">
                       {r.status === 'pending_review' ? (
+                        <>
                         <div className="flex gap-2">
                           <button
                             onClick={() => decide(r, 'approve')}
@@ -150,6 +156,8 @@ export default function AmendmentsPanel({ onIndexed }) {
                             REJECT
                           </button>
                         </div>
+                        {r.note && <p className="mt-2 max-w-xs text-[10px] mono text-warn">{r.note}</p>}
+                        </>
                       ) : (
                         <span className="text-[10px] mono text-ink-3">{r.note || '—'}</span>
                       )}

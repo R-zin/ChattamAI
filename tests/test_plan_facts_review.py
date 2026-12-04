@@ -71,6 +71,30 @@ def test_pdf_without_required_facts_names_them(app_client, tmp_path: Path):
     assert "Enter these facts" in detail["message"]
 
 
+def test_out_of_range_values_are_treated_as_not_stated(app_client, tmp_path: Path):
+    # An unfilled area-statement template: "0.00" is a misread, not a plot size.
+    pdf = tmp_path / "template.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text(
+        (50, 50),
+        "Plot Area: 0.00 Sq.m\nBuilt-up Area: 180.00 Sq.m\nNo. of Floors: 0\n",
+    )
+    doc.save(str(pdf))
+    doc.close()
+    for path in ("/api/v2/check/pdf", "/api/v2/check/pdf/export-report"):
+        with open(pdf, "rb") as f:
+            resp = app_client.post(
+                path, files={"file": ("template.pdf", f, "application/pdf")}
+            )
+        assert resp.status_code == 422, (path, resp.text)
+        detail = resp.json()["detail"]
+        assert "plot_area_sqm" in detail["missing_facts"]
+        assert "plot_area_sqm" not in detail["extracted"]
+        assert "number_of_floors" not in detail["extracted"]
+        assert detail["extracted"]["built_up_area_sqm"] == 180.0
+        assert "plot_area_sqm" not in detail["fact_sources"]
+
+
 def test_reviewed_facts_are_checked_and_saved(app_client):
     resp = app_client.post(
         "/api/v2/check/facts",

@@ -6,6 +6,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import fitz
+from pydantic import ValidationError
 
 from app.config import get_settings
 from app.pdf_intel.area_statement_parser import (
@@ -197,13 +198,39 @@ def _consistent_values(
     return out
 
 
+def _invalid_facts(values: Dict[str, Any]) -> List[str]:
+    """Stated facts whose value breaks the fact's own limits (e.g. a 0 m2 plot)."""
+    try:
+        PlanFacts.model_validate({k: v for k, v in values.items() if k in _PLAN_FIELDS})
+    except ValidationError as exc:
+        return sorted(
+            {
+                str(err["loc"][0])
+                for err in exc.errors()
+                if err.get("loc") and err.get("type") != "missing"
+            }
+        )
+    return []
+
+
 def plan_facts_from_values(
     values: Dict[str, Any], sources: Optional[Dict[str, str]] = None
 ) -> PlanFacts:
-    """Validated PlanFacts, or MissingPlanFacts naming what must be entered."""
+    """Validated PlanFacts, or MissingPlanFacts naming what must be entered.
+
+    A value that cannot be right for its fact (a 0 m2 plot from an unfilled
+    area statement, 0 floors) is a misread: it is dropped and treated as not
+    stated, never corrected. ``sources`` is updated to match.
+    """
+    values = dict(values)
+    sources = sources if sources is not None else {}
+    for key in _invalid_facts(values):
+        logger.warning("Ignoring %s=%r: not a valid value", key, values.get(key))
+        values.pop(key, None)
+        sources.pop(key, None)
     missing = [k for k in REQUIRED_FACTS if values.get(k) is None]
     if missing:
-        raise MissingPlanFacts(missing, _jsonable(values), sources or {})
+        raise MissingPlanFacts(missing, _jsonable(values), sources)
     return PlanFacts(**{k: v for k, v in values.items() if k in _PLAN_FIELDS})
 
 

@@ -145,6 +145,7 @@ export default function AmendmentsPanel({ onIndexed, canManage = true }) {
                     <td className="px-4 py-3.5"><Pill kind={meta.pill}>{meta.label}</Pill></td>
                     <td className="px-4 py-3.5">
                       {r.status === 'pending_review' && canManage ? (
+                        <>
                         <div className="flex gap-2">
                           <button
                             onClick={() => decide(r, 'approve')}

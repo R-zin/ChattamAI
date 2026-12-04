@@ -148,7 +148,7 @@ flowchart LR
 
 ## 3 · Ingest → index chain (close-up)
 
-Idempotent by content hash (`_content_hash`, `vectorstore.py:27`); `rebuild=True` calls `reset()` first. Index persists to `rules.faiss` + `rules_meta.json` under `index_dir` with `_INDEX_VERSION` (`vectorstore.py:24`) — an old version is ignored and rebuilt, never mis-read.
+Idempotent by content hash (`_content_hash`, `vectorstore.py:27`); `rebuild=True` calls `reset()` first. Index persists to `rules.faiss` + `rules_meta.json` under `index_dir` with `_INDEX_VERSION` (`vectorstore.py:24`) — an old version is ignored and rebuilt, never mis-read. With `VECTOR_STORE_PROVIDER=pinecone` the vectors (plus chunk text) live in a Pinecone namespace named after `_INDEX_VERSION` and the embedding model, and `pinecone_meta.json` caches the chunk list; when that cache is missing or stale the chunk list is restored from Pinecone.
 
 ```mermaid
 flowchart LR
@@ -220,7 +220,8 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/rag/system.py` | `RAGSystem` façade (ingest / check / plan-file) + `AnalysisMemo` cache |
 | `app/rag/graph.py` | LangGraph compliance nodes, routing, `_parse_violations`, graph builders, telemetry |
 | `app/rag/ingestion.py` | Load KBR/plan documents, sentence-aware chunking, rule-id extraction, OCR gate |
-| `app/rag/vectorstore.py` | `RuleVectorStore`: FAISS cosine + BM25 hybrid, contextual indexing, `score_queries` batch scoring, content-hash dedup, versioned persistence |
+| `app/rag/vectorstore.py` | `RuleVectorStore`: dense cosine + BM25 hybrid, contextual indexing, `score_queries` batch scoring, content-hash dedup, versioned persistence; vectors are delegated to a backend |
+| `app/rag/vector_backends.py` | `DenseBackend` seam: `FaissBackend` (default, `rules.faiss`) and `PineconeBackend` (REST: index create/validate, versioned namespace, batched upsert, parallel query, restore from Pinecone); `make_dense_backend()` reads `VECTOR_STORE_PROVIDER` |
 | `app/rag/structure.py` | Structure-aware chunking: chapters / rules / tables → chunks with `rule_id`, breadcrumb, page |
 | `app/rag/retrieval.py` | `RuleRetriever`: topic decomposition, RRF + MMR, coverage grading, corrective pass, `RetrievalTrace` |
 | `app/rag/lexicon.py` | KBR domain lexicon: lexical tokenizer, query synonyms, regulated `TOPICS`, fact parsing |
@@ -242,6 +243,10 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/services/report_model.py` | `Report` row + `derive_status()` (engine status kept; `insufficient` when no rule was retrieved) |
 | `frontend/src/components/FactsReview.jsx` | Facts review form in the PDF workbench: blank = not stated, edited facts are sent with source `entered` |
 | `scripts/refresh_gazette_fixture.py` | Saves the text of every cited gazette page to `tests/fixtures/gazette_rule_pages.json` |
+| `app/amendments/sources.py` | Verified official sources (LSGD gazette PDFs, Sanketham bundles), `KBR<year>.pdf` probes, LSGD feed parsing (`parse_gazette_feed`), candidate order |
+| `app/amendments/fetcher.py` | Allowlisted, redirect-checked, size-capped GET: `fetch_pdf` (ETag aware), `fetch_json` |
+| `app/amendments/parser.py` | Gazette notification parser: every notification in a PDF (own G.O. beside `Dated, Thiruvananthapuram`, date, S.R.O., short title, supersessions without masthead noise) |
+| `app/amendments/service.py` | `check_for_updates` (discover, fetch, classify: pending / already_present / covered / superseded), `approve` / `reject` |
 | `app/services/database.py` | SQLAlchemy `engine` / `SessionLocal` / `Base` |
 | `app/services/database_init.py` | `init_db()` / `init_db_safe()` table creation at boot |
 | `app/services/dbmodel.py` | `User` / `UserSession` ORM, bcrypt hashing, JWT create/decode |

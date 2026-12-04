@@ -176,7 +176,17 @@ def _describe(sc: Scenario, varying: Sequence[str]) -> str:
     return ", ".join(parts) or "this case"
 
 
-def _merge(outcomes: List[Tuple[Scenario, Outcome]]) -> Tuple[Outcome, List[str]]:
+def _shortfall(outcome: Outcome, comparison: str) -> float:
+    if outcome.actual is None or outcome.required is None:
+        return math.inf
+    if comparison == "max":
+        return outcome.actual - outcome.required
+    return outcome.required - outcome.actual
+
+
+def _merge(
+    outcomes: List[Tuple[Scenario, Outcome]], comparison: str = "max"
+) -> Tuple[Outcome, List[str]]:
     """Collapse per-scenario outcomes into one, and name the facts that decide it."""
     if len(outcomes) == 1:
         return outcomes[0][1], []
@@ -214,12 +224,19 @@ def _merge(outcomes: List[Tuple[Scenario, Outcome]]) -> Tuple[Outcome, List[str]
             f"{_describe(sc, varying)}: {o.detail}" for sc, o in outcomes
         )
     if len(statuses) == 1 and statuses != {"needs_input"}:
-        # Same verdict whatever the unknown is; only the limit differs.
+        # Same verdict whatever the unknown is; only the limit differs. A fail
+        # reports the case with the smallest shortfall (the most lenient limit),
+        # so the violation's limit and deficit hold whichever case applies.
+        shown = first
+        if first.status == "fail":
+            shown = min(
+                (o for _, o in outcomes), key=lambda o: _shortfall(o, comparison)
+            )
         return (
             Outcome(
                 status=first.status,
-                actual=first.actual,
-                required=None,
+                actual=shown.actual,
+                required=shown.required if first.status == "fail" else None,
                 detail=per_case,
                 notes=union("notes"),
                 applied=union("applied"),
@@ -821,7 +838,7 @@ def _band(bands: List[dict], area: float) -> float:
 
 # -- assembly --------------------------------------------------------------------------------
 def _to_check(c: _Check, rb: Rulebook) -> Tuple[RuleCheck, List[str], Outcome]:
-    merged, _ = _merge(c.outcomes)
+    merged, _ = _merge(c.outcomes, c.comparison)
     srcs = [c.main_source] + [s for s in merged.sources if s is not c.main_source]
     unique: Dict[str, RuleSource] = {}
     for s in srcs:
@@ -1089,6 +1106,7 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
     fsi_area = tfa if tfa is not None else facts.built_up_area_sqm
     cov = merged_by_id["coverage"]
     park = merged_by_id["parking"]
+    park_required = _consistent([o.required for _, o in parking.outcomes])
     not_checked = list(NOT_CHECKED)
     for item in rb.not_applied:
         not_checked.append(
@@ -1105,14 +1123,20 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
         not_checked=not_checked,
         rules_version=rb.version,
         coverage_percent=_coverage_pct(facts),
-        max_coverage_percent=cov.required if cov.status in ("pass", "fail") else None,
+        # Summary limits only when every case has the same one (the checks
+        # carry the per-case detail).
+        max_coverage_percent=(
+            _consistent([o.required for _, o in coverage.outcomes])
+            if cov.status in ("pass", "fail")
+            else None
+        ),
         fsi_actual=round(fsi_area / facts.plot_area_sqm, 2),
         fsi_basis="total_floor_area" if tfa is not None else "built_up_area",
         base_fsi=_consistent([b for b, _ in fsi_limits]),
         max_fsi_permitted=_consistent([m for _, m in fsi_limits]),
         parking_required=(
-            int(park.required)
-            if park.status in ("pass", "fail") and park.required is not None
+            int(park_required)
+            if park.status in ("pass", "fail") and park_required is not None
             else None
         ),
         parking_slots_provided=facts.parking_slots_provided,

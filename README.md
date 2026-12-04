@@ -118,6 +118,11 @@ Provider selection (set both explicitly; see `.env.example`):
 - Switching `EMBEDDING_PROVIDER` changes the vector dimension, so the index is
   discarded on the next start and rebuilt by the startup ingest (needs `AUTO_INGEST`
   on, the default; otherwise call `/api/ingest`).
+- `VECTOR_STORE_PROVIDER` = `faiss` (default; in-process index in `INDEX_DIR`) or
+  `pinecone` (needs `PINECONE_API_KEY`; `PINECONE_INDEX` is created when missing).
+  With Pinecone the chunk text is stored beside each vector, so a container with
+  an empty `INDEX_DIR` restores the index from Pinecone instead of re-embedding.
+  Hybrid scoring (dense + BM25) is the same with either backend.
 - `KBR_DATA_DIR` — folder of KBR PDFs/text (default `./data/kbr`)
 
 Tunables with sane defaults (see `.env.example` for the full list): `MIN_SCORE`,
@@ -152,10 +157,15 @@ uvicorn app.main:app --reload
 
 1. **(Optional) Fetch the rules** — download KBR documents into `KBR_DATA_DIR`:
    ```bash
-   python -m scripts.fetch_kbr --url https://example.org/kbr.pdf
+   # e.g. the official KPBR 2019 gazette copy (already bundled in data/kbr)
+   python -m scripts.fetch_kbr --url https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf
    # or: KBR_SOURCE_URLS="https://.../a.pdf,https://.../b.txt" python -m scripts.fetch_kbr
    ```
-2. **Ingest the rules** (chunks, embeds, builds the FAISS index; idempotent —
+   Official amendments are fetched for you: the amendment sync (Knowledge page,
+   `/api/amendments`) checks LSGD's gazette notifications and the Sanketham
+   portal, and stages new notifications for an admin to approve
+   (`app/amendments/sources.py` lists the verified sources).
+2. **Ingest the rules** (chunks, embeds, builds the vector index; idempotent —
    add `{"rebuild": true}` to reindex from scratch):
    ```bash
    curl -X POST http://127.0.0.1:8000/api/ingest
@@ -230,7 +240,8 @@ app/
     auth.py          /auth/register, /auth/login(/json), /auth/me + JWT dependencies
   rag/
     embeddings.py    EmbeddingProvider + OpenAI impl + EmbeddingCache
-    vectorstore.py   FAISS store (cosine via IndexFlatIP) + dedup/rebuild
+    vectorstore.py   rule store: dense (cosine) + BM25 hybrid scoring, dedup/rebuild
+    vector_backends.py  where vectors live: FAISS (default) or Pinecone (REST)
     ingestion.py     KBR + plan loaders, sentence-aware chunking, rule_id extraction
     llm.py           LLM clients (Gemini, Anthropic, NIM, OpenAI-compatible)
     prompts.py       prompt templates
@@ -243,6 +254,7 @@ scripts/
   bench_check.py     offline perf harness
 data/kbr/            drop Kerala Building Rules documents here
 data/index/          generated FAISS index (rules.faiss) + rules_meta.json
+                     (pinecone_meta.json: local cache of a Pinecone index)
 ```
 
 For a **line-referenced map of every function and where it lives** (full-system

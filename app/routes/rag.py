@@ -347,6 +347,12 @@ def _build_health(rag: RAGSystem) -> HealthResponse:
             f"LLM not ready (provider={getattr(rag, 'llm_provider', None)}): "
             "missing or invalid API key"
         )
+    vector_error = getattr(rag, "vector_store_error", None)
+    if vector_error:
+        issues.append(
+            f"Vector store not ready (provider={getattr(rag, 'vector_store_provider', None)}): "
+            f"{vector_error}"
+        )
     if rag.index_size == 0:
         issues.append("Rule index is empty: ingest the KBR documents")
     if not db_ready:
@@ -362,6 +368,7 @@ def _build_health(rag: RAGSystem) -> HealthResponse:
         llm_model=getattr(rag, "llm_model", None),
         embedding_provider=getattr(rag, "embedding_provider", None),
         embedding_model=getattr(rag, "embedding_model", None),
+        vector_store_provider=getattr(rag, "vector_store_provider", None),
         verifier_enabled=verifier_enabled,
         verifier_provider=verifier_provider,
         verifier_model=verifier_model,

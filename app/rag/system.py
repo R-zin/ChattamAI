@@ -21,6 +21,7 @@ from collections import OrderedDict
 import logging
 import threading
 import time
+from pathlib import Path
 from typing import Optional
 
 from app.config import get_settings
@@ -37,6 +38,7 @@ from app.rag.ingestion import (
 )
 from app.rag.lexicon import content_tokens
 from app.rag.retrieval import RetrievalConfig, RuleRetriever
+from app.rag.vector_backends import VectorStoreError, make_dense_backend
 from app.rag.vectorstore import RuleVectorStore
 from app.rag.validation import validate_building_plan_text
 
@@ -149,6 +151,8 @@ class RAGSystem:
         )
         self._provider = None
         self._store: Optional[RuleVectorStore] = None
+        self.vector_store_provider: str = self.settings.vector_store_provider
+        self._vector_error: Optional[str] = None
         self._llm = None
         self._graph = None
         self._agraph = None
@@ -237,11 +241,21 @@ class RAGSystem:
             else self.settings.verifier_model
         )
 
+        backend = None
         if self._provider is not None:
+            store_dir = Path(index_dir or self.settings.index_dir)
+            try:
+                backend = make_dense_backend(self.settings, store_dir)
+            except VectorStoreError as exc:
+                # Misconfigured vector store: report it, never crash the boot.
+                logger.error("Vector store not configured: %s", exc)
+                self._vector_error = str(exc)
+        if backend is not None:
             self._store = RuleVectorStore(
                 self._provider,
-                index_dir or self.settings.index_dir,
+                store_dir,
                 score_threshold=self.score_threshold,
+                backend=backend,
             )
             self._store.load_or_create()
             self._retriever = RuleRetriever(
@@ -277,7 +291,9 @@ class RAGSystem:
         """
         if not self.embeddings_ready or self._store is None:
             raise RuntimeError(
-                getattr(self, "_embed_error", "Embeddings are not configured.")
+                self._vector_error
+                if self.embeddings_ready
+                else getattr(self, "_embed_error", "Embeddings are not configured.")
             )
         if rebuild:
             self._store.reset()
@@ -320,6 +336,8 @@ class RAGSystem:
             missing = []
             if not self.embeddings_ready:
                 missing.append("embeddings")
+            elif self._store is None:
+                missing.append("vector store")
             if not self.llm_ready:
                 missing.append("llm")
             raise RuntimeError(
@@ -470,6 +488,13 @@ class RAGSystem:
     def index_size(self) -> int:
         return self._store.size if self._store else 0
 
+    @property
+    def vector_store_error(self) -> Optional[str]:
+        """Why the vector store is unusable (misconfigured or unreachable), if it is."""
+        if self._vector_error:
+            return self._vector_error
+        return self._store.backend_error if self._store is not None else None
+
     # ------------------------------------------------------------------
     # Rulebook tools: question answering, search, index statistics
     # ------------------------------------------------------------------
@@ -562,6 +587,11 @@ class RAGSystem:
             "embedding_provider": self.embedding_provider,
             "embedding_model": self.embedding_model,
             "embedding_dim": getattr(self._provider, "dim", None),
+            "vector_store": (
+                store.describe_backend()
+                if store is not None
+                else {"provider": self.vector_store_provider}
+            ),
             "retrieval_strategy": self.retrieval_strategy,
             "hybrid": bool(store.hybrid_available) if store is not None else False,
             "hybrid_weight": store.hybrid_weight if store is not None else None,

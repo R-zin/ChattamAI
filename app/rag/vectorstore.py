@@ -22,6 +22,11 @@ and returned text stays the bare excerpt. ``score_queries`` scores a batch of
 queries against every chunk in one embedding call and exposes the dense,
 lexical and fused channels separately - the primitive the multi-query retriever
 (app/rag/retrieval.py) and the search "explain" view are built on.
+
+Where the vectors live is a pluggable backend (app/rag/vector_backends.py):
+FAISS in ``INDEX_DIR`` by default, or Pinecone (``VECTOR_STORE_PROVIDER``). The
+store keeps the chunk texts, metadata and BM25 index itself, so hybrid scoring
+is identical across backends.
 """
 
 from __future__ import annotations
@@ -35,11 +40,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, FrozenSet, List, Optional, Tuple
 
-import faiss
 import numpy as np
 
 from app.rag.embeddings import EmbeddingProvider, l2_normalize
 from app.rag.lexicon import expand_query_tokens, tokenize
+from app.rag.vector_backends import DenseBackend, FaissBackend, VectorStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +156,21 @@ def _content_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _chunk_ids(texts: List[str], metas: List[dict]) -> List[str]:
+    """Each chunk's id (its content hash) as stored with the vectors."""
+    return [
+        m.get("sha256") or _content_hash(_index_text(t, m))
+        for t, m in zip(texts, metas)
+    ]
+
+
+def _model_name(provider: object) -> Optional[str]:
+    """Embedding model of a provider, looking through a caching wrapper."""
+    return getattr(provider, "model", None) or getattr(
+        getattr(provider, "provider", None), "model", None
+    )
+
+
 class RuleVectorStore:
     def __init__(
         self,
@@ -163,12 +183,23 @@ class RuleVectorStore:
         ann_nlist: int = 8,
         ann_nprobe: int = 1,
         ann_hnsw_m: int = 32,
+        backend: Optional[DenseBackend] = None,
     ) -> None:
         self.provider = provider
         self.index_dir = Path(index_dir)
         self.index_dir.mkdir(parents=True, exist_ok=True)
+        # Where the vectors live. Default: FAISS in index_dir; the optional ANN
+        # variants ("ivf"/"hnsw") are FAISS options.
+        self.backend: DenseBackend = backend or FaissBackend(
+            self.index_dir,
+            ann_backend=ann_backend,
+            ann_nlist=ann_nlist,
+            ann_nprobe=ann_nprobe,
+            ann_hnsw_m=ann_hnsw_m,
+        )
+        self.backend.configure(provider.dim, _model_name(provider), _INDEX_VERSION)
         self.index_path = self.index_dir / "rules.faiss"
-        self.meta_path = self.index_dir / "rules_meta.json"
+        self.meta_path = self.index_dir / self.backend.meta_file
         # Minimum cosine similarity for a hit to be returned. None = no filter.
         self.score_threshold = score_threshold
         # --- Hybrid retrieval (T3.3) -------------------------------------
@@ -176,15 +207,7 @@ class RuleVectorStore:
         self.hybrid_weight = (
             default_hybrid_weight() if hybrid_weight is None else hybrid_weight
         )
-        # Optional ANN dense index: None/"flat" keeps the exact IndexFlatIP;
-        # "ivf"/"hnsw" select an approximate index trained on add.
-        self.ann_backend = (ann_backend or "flat").strip().lower() or "flat"
-        if self.ann_backend in ("flat", "exact", "none"):
-            self.ann_backend = "flat"
-        self.ann_nlist = max(1, int(ann_nlist))
-        self.ann_nprobe = max(1, int(ann_nprobe))
-        self.ann_hnsw_m = max(2, int(ann_hnsw_m))
-        self._index: Optional[faiss.Index] = None
+        self._loaded = False
         self._texts: List[str] = []
         self._metas: List[dict] = []
         self._hashes: set[str] = set()
@@ -193,6 +216,25 @@ class RuleVectorStore:
         # text) and its token set (for redundancy checks during retrieval).
         self._index_texts: List[str] = []
         self._token_sets: List[FrozenSet[str]] = []
+
+    # -- backend introspection ---------------------------------------------
+    @property
+    def ann_backend(self) -> str:
+        """FAISS index flavour (flat | ivf | hnsw), else the backend name."""
+        return getattr(self.backend, "ann_backend", self.backend.name)
+
+    @property
+    def _index(self):
+        """The in-process FAISS index (None for a remote backend)."""
+        return getattr(self.backend, "index", None)
+
+    @property
+    def backend_error(self) -> Optional[str]:
+        """Why the vector backend could not be loaded, if it could not."""
+        return self.backend.error
+
+    def describe_backend(self) -> Dict[str, object]:
+        return self.backend.describe()
 
     # -- lexical (BM25) index ---------------------------------------------
     @property
@@ -231,90 +273,66 @@ class RuleVectorStore:
         return f"content:{_content_hash(joined)}"
 
     # -- persistence -------------------------------------------------------
-    def _new_dense_index(self) -> faiss.Index:
-        """Build the dense inner-product index for the configured backend.
-
-        ``flat`` (default) is the exact ``IndexFlatIP`` cosine index; ``ivf``
-        and ``hnsw`` are approximate (ANN) variants with a flat IP coarse
-        quantizer / HNSW graph. The approximate indexes are trained on first
-        add. Returned untrained; training happens in ``_train_if_needed``.
-        """
-        dim = self.provider.dim
-        if self.ann_backend == "ivf":
-            quantizer = faiss.IndexFlatIP(dim)
-            index = faiss.IndexIVFFlat(
-                quantizer, dim, self.ann_nlist, faiss.METRIC_INNER_PRODUCT
-            )
-            index.nprobe = self.ann_nprobe
-            return index
-        if self.ann_backend == "hnsw":
-            index = faiss.IndexHNSWFlat(
-                dim, self.ann_hnsw_m, faiss.METRIC_INNER_PRODUCT
-            )
-            return index
-        # Exact inner product on L2-normalised vectors == cosine similarity.
-        return faiss.IndexFlatIP(dim)
-
-    def _train_if_needed(self, embeddings: np.ndarray) -> None:
-        """Train the dense index if it requires training (IVF) and is not yet.
-
-        ``IndexIVFFlat`` needs training vectors before ``add``. We train on the
-        first batch (capping clusters to the available sample count so small
-        corpora still train) and request a warning-free quiet train. Flat/HNSW
-        indexes need no training and are returned untouched.
-        """
-        index = self._index
-        if index is None or getattr(index, "is_trained", True):
-            return
-        n = int(embeddings.shape[0])
-        if n == 0:
-            return
-        # IVF with more clusters than samples cannot assign every centroid;
-        # shrink nlist to the sample count so training succeeds on tiny corpora.
-        if isinstance(index, faiss.IndexIVFFlat) and index.nlist > n:
-            index.nlist = max(1, n)
-        index.train(embeddings)
-
-    def _load(self) -> bool:
-        if not self.index_path.exists() or not self.meta_path.exists():
-            return False
+    def _read_meta(self) -> Optional[dict]:
+        """The saved chunk list, or None when missing, unreadable or stale."""
+        if not self.meta_path.exists():
+            return None
         try:
             with open(self.meta_path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
         except (json.JSONDecodeError, OSError):
-            return False
-        # Reject indexes written under different semantics/versions.
+            return None
+        # Reject indexes written under different semantics/versions, or for a
+        # different backend location (e.g. another Pinecone namespace).
         if data.get("version") != _INDEX_VERSION:
-            return False
-        try:
-            self._index = faiss.read_index(str(self.index_path))
-        except Exception:  # noqa: BLE001 - unreadable index -> rebuild
-            return False
-        if getattr(self._index, "d", None) != self.provider.dim:
-            logger.info(
-                "Saved index dimension (%s) does not match provider dimension (%s); rebuilding index.",
-                getattr(self._index, "d", None),
-                self.provider.dim,
-            )
-            return False
-        self._texts = data["texts"]
-        self._metas = data["metas"]
+            return None
+        for key, value in self.backend.fingerprint().items():
+            if data.get(key) != value:
+                return None
+        return data
+
+    def _set_chunks(
+        self, texts: List[str], metas: List[dict], hashes: Optional[List[str]]
+    ) -> None:
+        self._texts = list(texts)
+        self._metas = list(metas)
         self._hashes = set(
-            data.get("hashes") or [_content_hash(t) for t in self._texts]
+            hashes
+            or [m.get("sha256") or _content_hash(t) for t, m in zip(texts, metas)]
         )
         self._rebuild_bm25()
+
+    def _load(self) -> bool:
+        """Load saved chunks whose vectors the backend still holds, or have the
+        backend restore the chunk list (Pinecone). False -> start empty."""
+        data = self._read_meta()
+        try:
+            if data is not None:
+                texts, metas = data["texts"], data["metas"]
+                if self.backend.load(_chunk_ids(texts, metas)):
+                    self._set_chunks(texts, metas, data.get("hashes"))
+                    self.backend.error = None
+                    return True
+            restored = self.backend.restore()
+        except VectorStoreError as exc:
+            logger.error("Vector store (%s) unavailable: %s", self.backend.name, exc)
+            self.backend.error = str(exc)
+            return False
+        self.backend.error = None
+        if restored is None:
+            return False
+        self._set_chunks([t for t, _ in restored], [m for _, m in restored], None)
+        self._save_meta()
         return True
 
-    def _save(self) -> None:
-        if self._index is None:
-            return
-        faiss.write_index(self._index, str(self.index_path))
+    def _save_meta(self) -> None:
         with open(self.meta_path, "w", encoding="utf-8") as fh:
             json.dump(
                 {
                     "version": _INDEX_VERSION,
-                    "model": getattr(self.provider, "model", None),
+                    "model": _model_name(self.provider),
                     "dim": self.provider.dim,
+                    **self.backend.fingerprint(),
                     "texts": self._texts,
                     "metas": self._metas,
                     "hashes": sorted(self._hashes),
@@ -324,22 +342,24 @@ class RuleVectorStore:
                 indent=2,
             )
 
+    def _save(self) -> None:
+        if not self._loaded:
+            return
+        self.backend.save()
+        self._save_meta()
+
     def load_or_create(self) -> None:
         if not self._load():
-            # Inner product on L2-normalised vectors == cosine similarity.
-            self._index = self._new_dense_index()
-            self._texts = []
-            self._metas = []
-            self._hashes = set()
-            self._rebuild_bm25()
+            self.backend.create_empty()
+            self._set_chunks([], [], None)
+        self._loaded = True
 
     def reset(self) -> None:
         """Drop all vectors and metadata (used for a full rebuild of the index)."""
-        self._index = self._new_dense_index()
-        self._texts = []
-        self._metas = []
-        self._hashes = set()
-        self._rebuild_bm25()
+        self.backend.reset()
+        self.backend.error = None
+        self._set_chunks([], [], None)
+        self._loaded = True
         self._save()
 
     # -- mutation ----------------------------------------------------------
@@ -357,19 +377,22 @@ class RuleVectorStore:
         """
         if not texts:
             return 0
-        if self._index is None:
+        if not self._loaded:
             self.load_or_create()
 
         keep_texts: List[str] = []
         keep_metas: List[dict] = []
+        fresh: List[str] = []
+        # A remote backend keys vectors by content hash, so ids must be unique.
+        unique = dedup or self.backend.unique_ids
         for i, text in enumerate(texts):
             meta = metas[i] if metas else {}
             # Hash what is indexed: the same sentence under two different
             # headings is two distinct, separately retrievable chunks.
             h = _content_hash(_index_text(text, meta))
-            if dedup and h in self._hashes:
+            if unique and (h in self._hashes or h in fresh):
                 continue  # already indexed
-            self._hashes.add(h)
+            fresh.append(h)
             meta = dict(meta)
             meta.setdefault("sha256", h)
             keep_texts.append(text)
@@ -383,8 +406,12 @@ class RuleVectorStore:
         )
         # Normalise -> inner product ranks by cosine similarity.
         embeddings = l2_normalize(np.ascontiguousarray(embeddings, dtype="float32"))
-        self._train_if_needed(embeddings)
-        self._index.add(embeddings)  # type: ignore[union-attr]
+        self.backend.add(
+            [m["sha256"] for m in keep_metas], embeddings, keep_texts, keep_metas
+        )
+        # Only now are the chunks indexed: a failed add leaves the store as it was.
+        self.backend.error = None  # the backend answered: any load error is stale
+        self._hashes.update(fresh)
         self._texts.extend(keep_texts)
         self._metas.extend(keep_metas)
         self._rebuild_bm25()
@@ -393,7 +420,23 @@ class RuleVectorStore:
 
     @property
     def size(self) -> int:
-        return 0 if self._index is None else int(self._index.ntotal)  # type: ignore[union-attr]
+        return len(self._texts)
+
+    def _embed_queries(self, queries: List[str]) -> np.ndarray:
+        q = self.provider.embed(list(queries))
+        return l2_normalize(np.ascontiguousarray(q, dtype="float32"))
+
+    def _dense_rows(self, queries: List[str]) -> List[List[float]]:
+        """Cosine similarity of each query against every chunk (-inf = not returned)."""
+        n = self.size
+        rows = []
+        for hits in self.backend.search(self._embed_queries(queries), n):
+            dense = [float("-inf")] * n
+            for idx, score in hits:
+                if 0 <= idx < n:
+                    dense[idx] = score
+            rows.append(dense)
+        return rows
 
     # -- retrieval ---------------------------------------------------------
     def _dense_cosine_scores(self, query: str) -> List[float]:
@@ -404,17 +447,7 @@ class RuleVectorStore:
         An all-``-inf`` row would make min-max fusion degenerate, so ANN misses
         are floored below.
         """
-        assert self._index is not None
-        q = self.provider.embed([query])
-        q = l2_normalize(np.ascontiguousarray(q, dtype="float32"))
-        n = self.size
-        scores, idxs = self._index.search(q, n)  # type: ignore[union-attr]
-        dense = [float("-inf")] * n
-        for score, idx in zip(scores[0], idxs[0]):
-            if idx == -1:
-                continue
-            dense[int(idx)] = float(score)
-        return dense
+        return self._dense_rows([query])[0]
 
     def _bm25_scores(self, query: str) -> List[float]:
         """Raw BM25 scores (>= 0) for every indexed chunk, or all-zeros when the
@@ -449,18 +482,10 @@ class RuleVectorStore:
         per query, and ``fused`` is the same hybrid score ``similarity_search``
         ranks by. Empty when the index is empty.
         """
-        n = self.size
-        if self._index is None or n == 0 or not queries:
+        if self.size == 0 or not queries:
             return []
-        q = self.provider.embed(list(queries))
-        q = l2_normalize(np.ascontiguousarray(q, dtype="float32"))
-        scores, idxs = self._index.search(q, n)  # type: ignore[union-attr]
         out: List[QueryScores] = []
-        for row, query in enumerate(queries):
-            dense = [float("-inf")] * n
-            for score, idx in zip(scores[row], idxs[row]):
-                if idx != -1:
-                    dense[int(idx)] = float(score)
+        for query, dense in zip(queries, self._dense_rows(list(queries))):
             bm25_raw = self._bm25_scores(query)
             fused = self._fuse(dense, bm25_raw)
             finite = [s for s in dense if s != float("-inf")]
@@ -520,7 +545,7 @@ class RuleVectorStore:
 
         Chunks with no lexical match at all are never returned.
         """
-        if self._index is None or self.size == 0:
+        if self.size == 0:
             return []
         scores = _max_normalize(self._bm25_scores(query))
         order = sorted(range(len(scores)), key=lambda i: (-scores[i], i))
@@ -557,7 +582,7 @@ class RuleVectorStore:
         (or the store default, sourced from the ``MIN_SCORE`` env var, default
         ``0.0``) are dropped.
         """
-        if self._index is None or self.size == 0:
+        if self.size == 0:
             return []
         if not use_hybrid or not self.hybrid_available:
             return self.dense_only_search(query, k=k, score_threshold=score_threshold)
@@ -599,20 +624,14 @@ class RuleVectorStore:
         index (an exact-copy query scores ~1.0), threshold-filtered as before.
         Used when hybrid retrieval is disabled or BM25 is unavailable.
         """
-        if self._index is None or self.size == 0:
+        if self.size == 0:
             return []
         threshold = (
             score_threshold if score_threshold is not None else self.score_threshold
         )
         k = min(k, self.size)
-        q = self.provider.embed([query])
-        q = l2_normalize(np.ascontiguousarray(q, dtype="float32"))
-        scores, idxs = self._index.search(q, k)  # type: ignore[union-attr]
         results: List[Tuple[str, dict, float]] = []
-        for score, idx in zip(scores[0], idxs[0]):
-            if idx == -1:
-                continue
-            score = float(score)
+        for idx, score in self.backend.search(self._embed_queries([query]), k)[0]:
             if threshold is not None and score < threshold:
                 continue
             results.append((self._texts[idx], self._metas[idx], score))

@@ -17,11 +17,15 @@ from sqlalchemy import (
 from app.services.database import Base
 
 # discovered -> pending_review -> approved (indexed) | rejected | superseded
+# A document is not staged when it is byte-identical to a corpus file
+# (already_present), when every notification in it is already held by another
+# document (covered), or when every one has been superseded (superseded).
 STATUS_PENDING = "pending_review"
 STATUS_APPROVED = "approved"
 STATUS_REJECTED = "rejected"
 STATUS_SUPERSEDED = "superseded"
 STATUS_PRESENT = "already_present"  # byte-identical to a corpus file
+STATUS_COVERED = "covered"  # its notifications are all in other documents
 
 
 def _now() -> datetime:
@@ -38,9 +42,10 @@ class AmendmentDocument(Base):
     url = Column(String, nullable=False, index=True)
     sha256 = Column(String(64), nullable=False)
     filename = Column(String, nullable=False)
-    rulebook = Column(String, nullable=True)  # "kpbr" | "kmbr" | None (unknown)
+    rulebook = Column(String, nullable=True)  # "kpbr" | "kmbr" | "kmbr,kpbr" | None
     title = Column(String, nullable=True)
-    go_number = Column(String, nullable=True)  # e.g. "53/2025/LSGD"
+    # e.g. "53/2025/LSGD"; comma-separated for a file holding several notifications
+    go_number = Column(String, nullable=True)
     notification_date = Column(
         String, nullable=True
     )  # as printed, e.g. "29th October, 2025"
@@ -58,6 +63,7 @@ class AmendmentDocument(Base):
 __all__ = [
     "AmendmentDocument",
     "STATUS_APPROVED",
+    "STATUS_COVERED",
     "STATUS_PENDING",
     "STATUS_PRESENT",
     "STATUS_REJECTED",

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import re
 
@@ -235,6 +235,10 @@ class IndexStatsResponse(BaseModel):
     embedding_provider: Optional[str] = None
     embedding_model: Optional[str] = None
     embedding_dim: Optional[int] = None
+    vector_store: Dict[str, Any] = Field(
+        default_factory=dict,
+        description="Vector backend: provider (faiss | pinecone) and its location",
+    )
     retrieval_strategy: Optional[str] = None
     hybrid: bool = False
     hybrid_weight: Optional[float] = None
@@ -257,6 +261,9 @@ class HealthResponse(BaseModel):
     llm_model: Optional[str] = None
     embedding_provider: Optional[str] = None
     embedding_model: Optional[str] = None
+    vector_store_provider: Optional[str] = Field(
+        default=None, description="Where rule vectors live: faiss | pinecone"
+    )
     verifier_enabled: bool = Field(
         default=False, description="Whether secondary dual-LLM verification is enabled"
     )

@@ -91,6 +91,31 @@ def test_coverage_above_both_category_limits_fails_without_the_category():
     assert (
         "Category I panchayat" in cov.detail and "Category II panchayat" in cov.detail
     )
+    # The violation states the shortfall that holds in either category: against
+    # the more lenient 65 %, never against a limit of 0.
+    (violation,) = ev.violations
+    assert cov.required_value == 65 and violation.required_value == 65
+    assert violation.actual_value == 68 and violation.deficit == 3
+    assert ev.max_coverage_percent is None  # the limit depends on the category
+
+
+def test_parking_short_for_every_subtype_reports_the_smallest_shortfall():
+    # Table 10: schools 1 space per 300 m², higher education 1 per 120 m².
+    ev = evaluate(
+        occupancy="B",
+        panchayat_category="I",
+        plot_area_sqm=2000.0,
+        built_up_area_sqm=1300.0,
+        total_floor_area_sqm=1200.0,
+        ground_coverage_sqm=600.0,
+        dwelling_units=None,
+        parking_slots_provided=2,
+    )
+    park = checks(ev)["parking"]
+    assert park.status == "fail"
+    (violation,) = [v for v in ev.violations if v.parameter == "Car Parking Slots"]
+    assert violation.required_value == 4 and violation.deficit == 2  # school: 4
+    assert ev.parking_required is None  # 4 or 10 depending on the sub-type
 
 
 def test_coverage_between_category_limits_needs_the_category():

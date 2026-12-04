@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from app.config import get_settings
 from app.rag.system import RAGSystem
-from app.routes.auth import require_auth
+from app.routes.auth import require_admin, require_auth
 from app.schemas import (
     ComplianceRequest,
     ComplianceResponse,
@@ -206,7 +206,7 @@ def list_kbr_documents() -> List[Dict[str, Any]]:
     return docs
 
 
-@router.post("/kbr/upload", dependencies=[Depends(require_auth)])
+@router.post("/kbr/upload", dependencies=[Depends(require_admin)])
 def upload_kbr_document(file: UploadFile = File(...)) -> Dict[str, Any]:
     """Upload a new KBR statutory rule document (PDF or TXT) into KBR_DATA_DIR."""
     suffix = Path(file.filename or "").suffix.lower()
@@ -404,7 +404,7 @@ class IngestRequest(BaseModel):
 @router.post(
     "/setmodel",
     response_model=SetModelResponse,
-    dependencies=[Depends(require_auth)],
+    dependencies=[Depends(require_admin)],
 )
 async def set_model(data: SetModelRequest) -> SetModelResponse:
     from app.main import app
@@ -417,7 +417,7 @@ async def set_model(data: SetModelRequest) -> SetModelResponse:
 @router.post(
     "/ingest",
     response_model=IngestResponse,
-    dependencies=[Depends(require_auth)],
+    dependencies=[Depends(require_admin)],
 )
 def ingest(
     body: IngestRequest = IngestRequest(), rag: RAGSystem = Depends(get_rag)

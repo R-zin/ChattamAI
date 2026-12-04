@@ -4,11 +4,18 @@ Implements:
 1. CSRF-protected authorization URL generation with signed state tokens.
 2. Authorization code exchange with Google token endpoint.
 3. Google ID token (credential) verification for Google Identity Services / One-Tap.
+
+Test doubles: ``mock-google-code-<email>`` / ``mock-google-token-<email>`` are
+accepted ONLY when ``GOOGLE_OAUTH_MOCK`` is set (the test suite sets it). They
+used to be accepted unconditionally, which let anyone sign in as any email.
+Without ``GOOGLE_CLIENT_ID`` configured, Google sign-in is refused outright:
+an ID token minted for another application must never be accepted.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Dict, Optional, Tuple
 from urllib.parse import urlencode
 
@@ -23,6 +30,16 @@ _GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 _GOOGLE_USERINFO_ENDPOINT = "https://www.googleapis.com/oauth2/v3/userinfo"
 _GOOGLE_TOKENINFO_ENDPOINT = "https://oauth2.googleapis.com/tokeninfo"
+
+
+def _mock_enabled() -> bool:
+    """Test-only switch for the ``mock-google-*`` doubles (read per call)."""
+    return os.getenv("GOOGLE_OAUTH_MOCK", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
 
 def build_google_auth_url(
@@ -95,20 +112,20 @@ async def exchange_google_code(
     client_id = settings.google_client_id
     client_secret = settings.google_client_secret
 
-    # Dev / test mock support
-    if code.startswith("mock-google-code") or not (client_id and client_secret):
-        if code.startswith("mock-google-code"):
-            email_part = (
-                code.replace("mock-google-code-", "")
-                if "-" in code
-                else "architect@kerala.gov.in"
-            )
-            return {
-                "email": email_part if "@" in email_part else f"{email_part}@gmail.com",
-                "sub": f"mock-google-sub-{code}",
-                "name": "Kerala Architect",
-                "email_verified": True,
-            }
+    # Test doubles: only when explicitly enabled (never in production).
+    if _mock_enabled() and code.startswith("mock-google-code"):
+        email_part = (
+            code.replace("mock-google-code-", "")
+            if "-" in code
+            else "architect@kerala.gov.in"
+        )
+        return {
+            "email": email_part if "@" in email_part else f"{email_part}@gmail.com",
+            "sub": f"mock-google-sub-{code}",
+            "name": "Kerala Architect",
+            "email_verified": True,
+        }
+    if not (client_id and client_secret):
         raise ValueError(
             "Google OAuth is not configured on this server (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET unset)."
         )
@@ -184,7 +201,7 @@ async def verify_google_id_token(credential: str) -> Dict[str, Any]:
 
     Validates signature and claims with Google's tokeninfo service.
     """
-    if credential.startswith("mock-google-token"):
+    if _mock_enabled() and credential.startswith("mock-google-token"):
         email = (
             credential.replace("mock-google-token-", "")
             if "-" in credential
@@ -198,6 +215,10 @@ async def verify_google_id_token(credential: str) -> Dict[str, Any]:
         }
 
     settings = get_settings()
+    if not settings.google_client_id:
+        # Without our client id the audience cannot be checked, and a token
+        # minted for any other application would be accepted.
+        raise ValueError("Google sign-in is not configured on this server.")
 
     async with httpx.AsyncClient(timeout=10.0) as client:
         try:
@@ -233,7 +254,7 @@ async def verify_google_id_token(credential: str) -> Dict[str, Any]:
         raise ValueError("Google account email is not verified.")
 
     # Audience check: verify token was minted for our application
-    if settings.google_client_id and aud != settings.google_client_id:
+    if aud != settings.google_client_id:
         logger.warning(
             "Token audience mismatch: token aud '%s' != configured client_id '%s'",
             aud,

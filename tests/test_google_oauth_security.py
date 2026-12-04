@@ -24,6 +24,12 @@ def setup_database():
     init_db()
 
 
+@pytest.fixture(autouse=True)
+def _google_test_doubles(monkeypatch):
+    # mock-google-* credentials are accepted only with this flag (tests only).
+    monkeypatch.setenv("GOOGLE_OAUTH_MOCK", "1")
+
+
 @pytest.fixture
 def client():
     return TestClient(app)

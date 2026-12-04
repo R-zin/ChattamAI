@@ -263,7 +263,7 @@ export async function exportPdfReportV2(file) {
   const fd = new FormData()
   fd.append('file', file)
   const res = await send('/api/v2/check/pdf/export-report', { method: 'POST', body: fd })
-  saveBlob(await res.blob(), `LSGD_KBR_Audit_${file.name.replace(/\.pdf$/i, '')}.pdf`)
+  saveBlob(await res.blob(), `KBR_self_assessment_${file.name.replace(/\.pdf$/i, '')}.pdf`)
 }
 
 export async function evaluatePlanFactsV2(facts = {}) {
@@ -452,6 +452,20 @@ export async function registerUser({ email, password }) {
   } catch (_) {}
   if (!res.ok) throw new Error(registrationErrorMessage(res.status, body))
   return body
+}
+
+// The signed-in user, including `is_admin`: whether they may re-index, upload
+// rule documents and decide on amendments. Returns null when unknown (not
+// signed in, or backend unreachable): callers then show those actions and let
+// the server decide. No side effects (a 401 here does not sign the user out).
+export async function fetchMe() {
+  try {
+    const res = await fetch(endpoint('/auth/me'), { headers: authHeaders() })
+    if (!res.ok) return null
+    return await res.json()
+  } catch (_) {
+    return null
+  }
 }
 
 // What the sign-in UI may offer (e.g. whether to show "Create account").

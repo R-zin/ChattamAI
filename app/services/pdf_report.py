@@ -1,8 +1,9 @@
 """PDF and HTML generator for Kerala Building Rules (KBR) compliance assessment reports.
 
-Generates self-contained, official-style compliance certificates and reports
-compatible with LSGD engineering review workflows. Completely offline-safe and
-requires no external native C dependencies.
+Generates self-contained advisory self-assessment reports. They must never read
+as a government document or certificate (no LSGD / Government of Kerala
+branding). Completely offline-safe and requires no external native C
+dependencies.
 """
 
 from __future__ import annotations
@@ -225,13 +226,13 @@ class SimplePDFCanvas:
 
 
 def generate_compliance_pdf(report: Any) -> bytes:
-    """Generate a clean, official PDF compliance assessment report."""
+    """Generate the advisory PDF self-assessment report."""
     canvas = SimplePDFCanvas()
 
     # --- Header Banner ---
     canvas.draw_rect(0, 772, 595, 70, 0.08, 0.12, 0.18, fill=True)
     canvas.draw_text(
-        "LOCAL SELF-GOVERNMENT DEPARTMENT · GOVERNMENT OF KERALA",
+        "CHATTAMAI · ADVISORY SELF-ASSESSMENT · NOT A PERMIT OR CERTIFICATE",
         canvas.margin,
         810,
         font="F2",
@@ -632,7 +633,7 @@ def generate_compliance_html(report: Any) -> str:
 </head>
 <body>
   <div class="header">
-    <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#0891b2;text-transform:uppercase;">Government of Kerala · LSGD</div>
+    <div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#0891b2;text-transform:uppercase;">ChattamAI · Advisory self-assessment · Not a permit or certificate</div>
     <h1 style="margin:4px 0;font-size:22px;color:#0f172a;">Building Rules Compliance Assessment Report</h1>
     <div style="font-size:12px;color:#64748b;">Report Ref: CHATTAM-REP-{rep_id:06d} · Generated: {date_str}</div>
   </div>

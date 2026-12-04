@@ -393,6 +393,11 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("AUTH_ALGORITHM", "HS256")
     )
     admin_key: Optional[str] = Field(default_factory=lambda: os.getenv("ADMIN_KEY"))
+    # Accounts allowed to change the rule corpus, the index and amendments
+    # (comma separated; matched case-insensitively). See require_admin.
+    admin_emails: str = Field(
+        default_factory=lambda: os.getenv("ADMIN_EMAILS", "").strip()
+    )
     # Opt-in protection of mutating/paid routes; OFF by default so the
     # credential-less CI smoke test on /api/health keeps passing.
     auth_required: bool = Field(default_factory=_default_auth_required)

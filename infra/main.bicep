@@ -56,6 +56,9 @@ param anthropicApiKey string = ''
 @description('Admin Key for privileged registration and management endpoints.')
 param adminKey string = ''
 
+@description('Comma-separated emails of administrators: they may upload rule documents, re-index and decide on amendments. Everyone else can only read.')
+param adminEmails string = ''
+
 @secure()
 @description('Google OAuth 2.0 Client ID.')
 param googleClientId string = ''
@@ -401,6 +404,10 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = {
             {
               name: 'ADMIN_KEY'
               secretRef: 'admin-key'
+            }
+            {
+              name: 'ADMIN_EMAILS'
+              value: adminEmails
             }
             {
               name: 'GOOGLE_CLIENT_ID'

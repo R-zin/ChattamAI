@@ -177,15 +177,20 @@ def generate_compliance_pdf_report_v2(
     remediations: Optional[List[Dict[str, Any]]] = None,
     document_title: str = "Architectural Building Plan",
 ) -> bytes:
-    """Generate a formal LSGD Building Permit Compliance Audit Certificate."""
+    """Generate the advisory KBR self-assessment report for a plan.
+
+    It is the applicant's own pre-check. It must never read as a government
+    document, a certificate or an approval: no LSGD/Government branding, no
+    local-body sign-off, no permit wording.
+    """
     c = PDFReportCanvas()
     m = c.margin
     cw = c.content_width
 
-    # Header bar (LSGD Kerala Government Theme: Deep Forest Green)
-    c.draw_rect(m, c.y - 45, cw, 45, 0.08, 0.35, 0.20, fill=True)
+    # Header bar (neutral; not styled after any government document)
+    c.draw_rect(m, c.y - 45, cw, 45, 0.15, 0.20, 0.27, fill=True)
     c.draw_text(
-        "LOCAL SELF GOVERNMENT DEPARTMENT - GOVERNMENT OF KERALA",
+        "CHATTAMAI - KERALA BUILDING RULES SELF-ASSESSMENT (ADVISORY)",
         m + 14,
         c.y - 20,
         font="F2",
@@ -195,7 +200,7 @@ def generate_compliance_pdf_report_v2(
         b=1,
     )
     c.draw_text(
-        "KERALA BUILDING RULES COMPLIANCE AUDIT CERTIFICATE (KMBR / KPBR 2019)",
+        "Automated pre-check (KPBR / KMBR 2019). Not a permit, approval or certificate.",
         m + 14,
         c.y - 35,
         font="F1",
@@ -232,7 +237,7 @@ def generate_compliance_pdf_report_v2(
     if is_ok:
         c.draw_rect(m, c.y - 32, cw, 32, 0.10, 0.55, 0.25, fill=True)
         c.draw_text(
-            "VERDICT: FULLY COMPLIANT WITH STATUTORY CODES",
+            "RESULT: NO ISSUES FOUND IN THE CHECKS RUN",
             m + 15,
             c.y - 20,
             font="F2",
@@ -245,7 +250,7 @@ def generate_compliance_pdf_report_v2(
         c.draw_rect(m, c.y - 32, cw, 32, 0.75, 0.15, 0.15, fill=True)
         v_count = len(evaluation.violations)
         c.draw_text(
-            f"VERDICT: NON-COMPLIANT ({v_count} STATUTORY VIOLATION{'S' if v_count > 1 else ''} DETECTED)",
+            f"RESULT: {v_count} ISSUE{'S' if v_count > 1 else ''} FOUND - REVISE BEFORE APPLYING",
             m + 15,
             c.y - 20,
             font="F2",
@@ -464,7 +469,7 @@ def generate_compliance_pdf_report_v2(
     c.ensure_space(45)
     c.draw_rect(m, c.y - 30, cw, 30, 0.94, 0.96, 0.98, fill=True)
     c.draw_text(
-        "LSGD KERALA STATUTORY CITATION / LOCAL BODY NOTE",
+        "ADVISORY NOTE",
         m + 10,
         c.y - 12,
         font="F2",
@@ -475,7 +480,7 @@ def generate_compliance_pdf_report_v2(
     )
     if is_ok:
         c.draw_text(
-            "Plan satisfies Kerala Building Rules 2019 chapters IV, V & VI for deemed/regular permit issuance.",
+            "No issues found for the rules this tool checks. The local body decides on the permit.",
             m + 10,
             c.y - 23,
             font="F1",
@@ -486,7 +491,7 @@ def generate_compliance_pdf_report_v2(
         )
     else:
         c.draw_text(
-            "Revisions required in accordance with Rule 24 (FAR/Coverage) & Rule 25 (Setbacks) before permit sanction.",
+            "Revise the items listed above and check again before applying for a permit.",
             m + 10,
             c.y - 23,
             font="F1",
@@ -497,28 +502,15 @@ def generate_compliance_pdf_report_v2(
         )
     c.y -= 44
 
-    # Sign-off endorsement blocks
+    # Applicant-side sign-off only: the licensee who prepared the plan. No
+    # local-body officer block - this report is not issued by the local body.
     c.ensure_space(60)
     c.draw_line(m, c.y, m + 180, c.y, r=0.4, g=0.4, b=0.4, width=0.8)
-    c.draw_line(m + cw - 180, c.y, m + cw, c.y, r=0.4, g=0.4, b=0.4, width=0.8)
     c.y -= 12
     c.draw_text("Registered Architect / Supervisor", m + 15, c.y, font="F2", size=8)
-    c.draw_text(
-        "Assistant Engineer / Town Planner", m + cw - 170, c.y, font="F2", size=8
-    )
     c.y -= 10
     c.draw_text(
         "(Seal & Signature)", m + 45, c.y, font="F1", size=7.5, r=0.5, g=0.5, b=0.5
-    )
-    c.draw_text(
-        "(LSGD Verification Officer)",
-        m + cw - 150,
-        c.y,
-        font="F1",
-        size=7.5,
-        r=0.5,
-        g=0.5,
-        b=0.5,
     )
 
     return c.to_bytes()

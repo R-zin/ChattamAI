@@ -168,6 +168,82 @@ describe('VisualWorkbench', () => {
   })
 })
 
+describe('VisualWorkbench facts review', () => {
+  const upload = () => {
+    fireEvent.change(screen.getByTestId('workbench-file'), {
+      target: { files: [new File(['%PDF-1.4'], 'house.pdf', { type: 'application/pdf' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /check plan/i }))
+  }
+
+  it('asks for facts the drawing does not state and re-checks with them', async () => {
+    routes['/api/v2/check/pdf'] = [
+      {
+        detail: {
+          message: 'The drawing does not state: occupancy. Enter these facts and check again.',
+          missing_facts: ['occupancy'],
+          extracted: { jurisdiction: 'panchayat', plot_area_sqm: 250, built_up_area_sqm: 180 },
+          fact_sources: {
+            jurisdiction: 'title block',
+            plot_area_sqm: 'area statement',
+            built_up_area_sqm: 'area statement',
+          },
+        },
+      },
+      422,
+    ]
+    routes['/api/v2/check/facts'] = {
+      status: 'incomplete',
+      is_compliant: false,
+      verdict: 'Incomplete: more information needed',
+      executive_summary: 'Checks need more information.',
+      plan_facts: { jurisdiction: 'panchayat', occupancy: 'A1', plot_area_sqm: 250, built_up_area_sqm: 180 },
+      fact_sources: { occupancy: 'entered', plot_area_sqm: 'area statement' },
+      evaluation: { status: 'incomplete', checks: [], violations: [], missing_facts: ['front_setback_m'] },
+      violations: [],
+      remediations: [],
+    }
+    at('/workbench', <VisualWorkbench />)
+    upload()
+
+    expect(await screen.findByRole('form', { name: /review plan facts/i })).toBeInTheDocument()
+    expect(screen.getByText(/does not state: occupancy/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/plot area/i)).toHaveValue('250')
+    // Nothing the drawing did not state is pre-filled.
+    expect(screen.getByLabelText(/building height/i)).toHaveValue('')
+    expect(screen.getAllByText('REQUIRED').length).toBe(1)
+
+    fireEvent.change(screen.getByLabelText(/occupancy group/i), { target: { value: 'A1' } })
+    fireEvent.click(screen.getByRole('button', { name: /check with these facts/i }))
+
+    expect(await screen.findByText('INCOMPLETE: MORE INFORMATION NEEDED')).toBeInTheDocument()
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith('/api/v2/check/facts'))
+    const sent = JSON.parse(call[1].body)
+    expect(sent.facts.occupancy).toBe('A1')
+    expect(sent.facts.building_height_m).toBeNull()
+    expect(sent.facts.yards_without_openings).toBeNull()
+    expect(sent.fact_sources).toEqual({
+      jurisdiction: 'title block',
+      occupancy: 'entered',
+      plot_area_sqm: 'area statement',
+      built_up_area_sqm: 'area statement',
+    })
+    expect(sent.document_name).toBe('house.pdf')
+    expect(screen.getByText(/· entered/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /enter missing facts/i })).toBeInTheDocument()
+  })
+
+  it('keeps the form open and says what is wrong with an entry', async () => {
+    at('/workbench', <VisualWorkbench />)
+    fireEvent.click(screen.getByRole('button', { name: /enter facts by hand/i }))
+    fireEvent.change(screen.getByLabelText(/number of floors/i), { target: { value: '1.5' } })
+    fireEvent.click(screen.getByRole('button', { name: /check with these facts/i }))
+    expect(await screen.findByText('Enter a whole number')).toBeInTheDocument()
+    expect(screen.getAllByText('Required').length).toBe(4)
+    expect(fetch.mock.calls.some(([url]) => String(url).includes('/check/facts'))).toBe(false)
+  })
+})
+
 describe('Reports', () => {
   it('lists persisted reports from the API, linked to their results', async () => {
     routes['/api/reports'] = [REPORTS]
@@ -175,6 +251,19 @@ describe('Reports', () => {
     const link = await screen.findByRole('link', { name: /two storey house/i })
     expect(link).toHaveAttribute('href', '/results/12')
     expect(screen.getByText('2 REPORTS')).toBeInTheDocument()
+  })
+
+  it('labels incomplete and insufficient reports instead of passing them', async () => {
+    routes['/api/reports'] = [
+      [
+        { report_id: 14, status: 'incomplete', violations: [], plan_text: 'Reviewed facts: villa.pdf' },
+        { report_id: 13, status: 'insufficient', violations: [], plan_text: 'Empty index check' },
+      ],
+    ]
+    const { container } = at('/reports', <Reports />)
+    expect(await screen.findAllByText('NEEDS INPUT')).not.toHaveLength(0)
+    expect(screen.getAllByText('INSUFFICIENT EVIDENCE')).not.toHaveLength(0)
+    expect(container.textContent).not.toMatch(/NO ISSUES FOUND|COMPLIANT/)
   })
 
   it('shows the empty archive when there are no reports', async () => {

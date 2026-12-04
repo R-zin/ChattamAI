@@ -20,19 +20,26 @@ from app.services.database import Base
 
 # Severity ordering for status derivation — highest severity across the
 # violations wins. ``info``/``low``/``medium`` map to ``warning``; ``high``
-# maps to ``fail``. An empty violations list maps to ``pass``.
+# maps to ``fail``. See derive_status for empty lists.
 _SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3}
+ENGINE_STATUSES = ("pass", "fail", "incomplete")
 
 
 def derive_status(
     violations: Optional[List[Dict[str, Any]]],
     error: Optional[str] = None,
+    *,
+    engine_status: Optional[str] = None,
+    evidence: bool = True,
 ) -> str:
-    """Collapse the violation list into a single status string.
+    """Collapse a check result into a single status string.
 
     Rules:
     - If error is present and truthy -> ``"warning"``.
-    - If empty/None violations and no error -> ``"pass"``.
+    - A symbolic-engine status (``pass`` / ``fail`` / ``incomplete``) is kept:
+      ``incomplete`` means some checks need facts the plan does not state.
+    - No violations: ``"pass"`` when rules were retrieved to check against
+      (``evidence``), otherwise ``"insufficient"`` (nothing was checked).
     - Any ``high`` -> ``"fail"``.
     - Otherwise at least one lower-severity violation -> ``"warning"``.
     - Unknown severities are treated as ``warning`` so an unrecognised value
@@ -40,8 +47,10 @@ def derive_status(
     """
     if error:
         return "warning"
+    if engine_status in ENGINE_STATUSES:
+        return engine_status
     if not violations:
-        return "pass"
+        return "pass" if evidence else "insufficient"
     worst = 0
     seen_unknown = False
     for v in violations:

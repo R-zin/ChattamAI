@@ -83,8 +83,11 @@ export function deriveStatus(response) {
   return 'compliant'
 }
 
+// `compliant` is the key for "no issues found in the checks run"; the label
+// never claims compliance or approval (outputs are advisory).
 export const STATUS_META = {
-  compliant: { label: 'COMPLIANT', pill: 'pill-ok', dot: 'var(--ok)', color: 'var(--ok)' },
+  compliant: { label: 'NO ISSUES FOUND', pill: 'pill-ok', dot: 'var(--ok)', color: 'var(--ok)' },
+  incomplete: { label: 'NEEDS INPUT', pill: 'pill-warn', dot: 'var(--warn)', color: 'var(--warn)' },
   review: { label: 'REVIEW REQUIRED', pill: 'pill-warn', dot: 'var(--warn)', color: 'var(--warn)' },
   violation: { label: 'VIOLATION', pill: 'pill-danger', dot: 'var(--danger)', color: 'var(--danger)' },
   insufficient: { label: 'INSUFFICIENT EVIDENCE', pill: 'pill-insufficient', dot: 'var(--warn)', color: 'var(--warn)' },
@@ -193,14 +196,25 @@ const UNREACHABLE = 'Backend service is currently unreachable.'
 const isNetworkError = (err) =>
   err instanceof TypeError || /Failed to fetch|Load failed|NetworkError/i.test(err?.message || '')
 
-async function errorDetail(res) {
+// { message, detail }: detail is the raw FastAPI `detail` (string, validation
+// list or object such as the missing-facts 422 of /api/v2/check/pdf).
+async function readError(res) {
   try {
     const body = await res.json()
     const d = body?.detail ?? body?.message
-    if (typeof d === 'string') return d
-    if (Array.isArray(d)) return d.map((x) => String(x?.msg || '')).filter(Boolean).join('. ')
+    if (typeof d === 'string') return { message: d, detail: d }
+    if (Array.isArray(d)) {
+      return { message: d.map((x) => String(x?.msg || '')).filter(Boolean).join('. '), detail: d }
+    }
+    if (d && typeof d === 'object') {
+      return { message: typeof d.message === 'string' ? d.message : '', detail: d }
+    }
   } catch (_) {}
-  return ''
+  return { message: '', detail: null }
+}
+
+async function errorDetail(res) {
+  return (await readError(res)).message
 }
 
 // Authenticated fetch: adds the bearer token, maps network failures to a
@@ -221,7 +235,11 @@ async function send(path, opts = {}) {
     throw new Error('Your session has expired. Please sign in again.')
   }
   if (!res.ok) {
-    throw new Error((await errorDetail(res)) || `API ${res.status}`)
+    const { message, detail } = await readError(res)
+    const err = new Error(message || `API ${res.status}`)
+    err.status = res.status
+    err.detail = detail
+    throw err
   }
   return res
 }
@@ -259,11 +277,25 @@ export async function checkPdfV2(file) {
   return request('/api/v2/check/pdf', { method: 'POST', body: fd })
 }
 
-export async function exportPdfReportV2(file) {
-  const fd = new FormData()
-  fd.append('file', file)
-  const res = await send('/api/v2/check/pdf/export-report', { method: 'POST', body: fd })
-  saveBlob(await res.blob(), `KBR_self_assessment_${file.name.replace(/\.pdf$/i, '')}.pdf`)
+// Re-run the checks on reviewed facts (saved as a report). factSources marks
+// each fact's origin; facts the user typed are 'entered'.
+export async function checkFactsV2({ facts, factSources = {}, documentName = null }) {
+  return postJson('/api/v2/check/facts', {
+    facts,
+    fact_sources: factSources,
+    document_name: documentName,
+  })
+}
+
+// The advisory PDF for exactly the facts on screen (lists each fact's source).
+export async function exportFactsReportV2({ facts, factSources = {}, documentName = null }) {
+  const res = await send('/api/v2/reports/pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ facts, fact_sources: factSources, document_name: documentName }),
+  })
+  const stem = (documentName || 'plan').replace(/\.pdf$/i, '')
+  saveBlob(await res.blob(), `KBR_self_assessment_${stem}.pdf`)
 }
 
 export async function evaluatePlanFactsV2(facts = {}) {
@@ -307,7 +339,13 @@ export async function fetchHealth() {
 }
 
 // ---- reports ---------------------------------------------------------------------
-const REPORT_STATUS = { fail: 'violation', warning: 'review', insufficient: 'insufficient', pass: 'compliant' }
+const REPORT_STATUS = {
+  fail: 'violation',
+  warning: 'review',
+  insufficient: 'insufficient',
+  incomplete: 'incomplete',
+  pass: 'compliant',
+}
 
 export function summarizeReport(r) {
   const status = REPORT_STATUS[r.status] || deriveStatus(r)

@@ -7,12 +7,16 @@ import pytest
 
 from app.pdf_intel.area_statement_parser import parse_pdf_area_statement
 from app.pdf_intel.drawing_extractor import extract_title_block_info
-from app.pdf_intel.normalizer import build_plan_facts_from_pdf
+from app.pdf_intel.normalizer import (
+    MissingPlanFacts,
+    build_plan_facts_from_pdf,
+    read_plan_facts_from_pdf,
+)
 from app.pdf_intel.vision_extractor import (
     extract_plan_facts_with_nemotron_vl,
     render_pdf_page_to_image,
 )
-from app.rules.models import Jurisdiction, OccupancyGroup, PlanFacts
+from app.rules.models import Jurisdiction, OccupancyGroup
 
 
 @pytest.fixture
@@ -134,7 +138,7 @@ def test_normalizer_build_plan_facts(sample_drawing_pdf: Path):
 def test_normalizer_raises_error_on_missing_mandatory_params(
     tmp_path: Path, monkeypatch
 ):
-    """Ensure silent dummy fallbacks are eliminated; unparseable PDF raises ValueError."""
+    """Nothing is assumed: an unreadable PDF names every required fact it lacks."""
     empty_pdf = tmp_path / "empty_blueprint.pdf"
     doc = fitz.open()
     doc.new_page()
@@ -143,12 +147,17 @@ def test_normalizer_raises_error_on_missing_mandatory_params(
 
     import app.pdf_intel.vision_extractor as ve
 
-    monkeypatch.setattr(
-        ve, "extract_plan_facts_with_nemotron_vl", lambda *a, **kw: None
-    )
+    monkeypatch.setattr(ve, "extract_plan_values_with_vision", lambda *a, **kw: None)
 
-    with pytest.raises(ValueError, match="Failed to extract mandatory parameters"):
+    with pytest.raises(MissingPlanFacts, match="does not state") as err:
         build_plan_facts_from_pdf(empty_pdf)
+    assert err.value.missing == [
+        "jurisdiction",
+        "occupancy",
+        "plot_area_sqm",
+        "built_up_area_sqm",
+    ]
+    assert set(err.value.extracted) <= {"source_pdf_page"}
 
 
 def test_render_pdf_page_to_image(sample_drawing_pdf: Path):
@@ -257,36 +266,34 @@ def test_normalizer_falls_back_to_vision_extractor(tmp_path: Path, monkeypatch):
     doc.save(str(blank_pdf))
     doc.close()
 
-    mock_facts = PlanFacts(
-        jurisdiction=Jurisdiction.MUNICIPALITY,
-        occupancy=OccupancyGroup.A1_RESIDENTIAL,
-        plot_area_sqm=300.0,
-        ground_coverage_sqm=120.0,
-        built_up_area_sqm=210.0,
-        building_height_m=7.0,
-        number_of_floors=2,
-        road_width_m=4.5,
-        front_setback_m=3.5,
-        rear_setback_m=2.0,
-        side_setback_1_m=1.5,
-        side_setback_2_m=1.2,
-        parking_slots_provided=1,
-    )
+    vision_values = {
+        "jurisdiction": Jurisdiction.MUNICIPALITY,
+        "occupancy": OccupancyGroup.A1_RESIDENTIAL,
+        "plot_area_sqm": 300.0,
+        "ground_coverage_sqm": 120.0,
+        "built_up_area_sqm": 210.0,
+        "front_setback_m": 3.5,
+    }
 
     import app.pdf_intel.vision_extractor as ve
 
     monkeypatch.setattr(
         ve,
-        "extract_plan_facts_with_nemotron_vl",
-        lambda pdf_path, **kwargs: mock_facts,
+        "extract_plan_values_with_vision",
+        lambda pdf_path, **kwargs: vision_values,
     )
 
-    facts = build_plan_facts_from_pdf(blank_pdf)
+    facts, sources = read_plan_facts_from_pdf(blank_pdf)
     assert facts.plot_area_sqm == 300.0
     assert facts.ground_coverage_sqm == 120.0
     assert facts.built_up_area_sqm == 210.0
     assert facts.front_setback_m == 3.5
     assert facts.jurisdiction == Jurisdiction.MUNICIPALITY
+    assert sources["plot_area_sqm"] == "vision model"
+    # What the model did not read stays unknown.
+    assert facts.building_height_m is None
+    assert facts.rear_setback_m is None
+    assert facts.parking_slots_provided is None
 
 
 @pytest.mark.live_nvidia
@@ -384,10 +391,8 @@ def test_scanned_pdf_ocr_failure_falls_through_to_clear_error(
     monkeypatch.setattr("app.rag.ocr.pdf_images_to_text", boom)
     import app.pdf_intel.vision_extractor as ve
 
-    monkeypatch.setattr(
-        ve, "extract_plan_facts_with_nemotron_vl", lambda *a, **kw: None
-    )
-    with pytest.raises(ValueError, match="Failed to extract mandatory parameters"):
+    monkeypatch.setattr(ve, "extract_plan_values_with_vision", lambda *a, **kw: None)
+    with pytest.raises(MissingPlanFacts, match="does not state"):
         build_plan_facts_from_pdf(_blank_pdf(tmp_path))
 
 
@@ -437,6 +442,7 @@ def test_normalizer_passes_new_facts_and_drops_impossible_total_floor_area(
             f"Total Floor Area: {total_floor:.2f} Sq.m\n"
             "Front Setback: 3.50 m\n"
             "No. of Units: 4\n"
+            "Occupancy: Group A1\n"
             "Panchayat Category: II\n",
         )
         doc.save(str(path))
@@ -450,3 +456,87 @@ def test_normalizer_passes_new_facts_and_drops_impossible_total_floor_area(
     assert facts.panchayat_category.value == "II"
     # Above the built-up area it cannot be right; it is left for the engine to ask.
     assert build_plan_facts_from_pdf(plan(250.0)).total_floor_area_sqm is None
+
+
+def test_unstated_facts_stay_empty_and_sources_are_recorded(
+    tmp_path: Path, monkeypatch
+):
+    import app.pdf_intel.vision_extractor as ve
+
+    monkeypatch.setattr(ve, "extract_plan_values_with_vision", lambda *a, **kw: None)
+    pdf = tmp_path / "partial.pdf"
+    doc = fitz.open()
+    doc.new_page().insert_text(
+        (50, 50),
+        "PROPOSED VILLA, KUMARAKOM GRAMA PANCHAYAT\n"
+        "Plot Area: 300.00 Sq.m\n"
+        "Total Built-up Area: 180.00 Sq.m\n",
+    )
+    doc.save(str(pdf))
+    doc.close()
+
+    facts, sources = read_plan_facts_from_pdf(pdf)
+    for field in (
+        "building_height_m",
+        "road_width_m",
+        "rear_setback_m",
+        "side_setback_1_m",
+        "side_setback_2_m",
+        "ground_coverage_sqm",
+        "number_of_floors",
+        "parking_slots_provided",
+    ):
+        assert getattr(facts, field) is None, field
+    assert sources["plot_area_sqm"] == "area statement"
+    assert sources["jurisdiction"] == "title block"
+    # "villa" is only a hint, so the user is asked to confirm it.
+    assert sources["occupancy"] == "title block keyword"
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "RESIDENCE FOR MR X - LIVING HALL, DINING HALL",
+            OccupancyGroup.A1_RESIDENTIAL,
+        ),
+        ("Occupancy: Group F (shops) with a dining hall", OccupancyGroup.F_MERCANTILE),
+        ("COMMUNITY HALL FOR THE PANCHAYAT", OccupancyGroup.D_ASSEMBLY),
+        ("SITE PLAN", None),
+    ],
+)
+def test_title_block_occupancy(text, expected):
+    from app.pdf_intel.drawing_extractor import classify_text_metadata
+
+    assert classify_text_metadata(text)["occupancy"] == expected
+
+
+def test_title_block_states_nothing_when_text_is_silent():
+    from app.pdf_intel.drawing_extractor import classify_text_metadata
+
+    meta = classify_text_metadata("GROUND FLOOR PLAN")
+    assert meta["jurisdiction"] is None and meta["occupancy"] is None
+    assert meta["drawing_scale"] is None
+
+
+def test_vision_values_keep_only_what_the_model_states():
+    from app.pdf_intel.vision_extractor import _stated_values
+
+    values = _stated_values(
+        {
+            "jurisdiction": "unknown",
+            "occupancy": "Building",
+            "plot_area_sqm": 240,
+            "built_up_area_sqm": "180",
+            "building_height_m": None,
+            "rear_setback_m": 0,
+            "parking_slots_provided": None,
+            "number_of_floors": 2.5,
+        }
+    )
+    assert values == {
+        "plot_area_sqm": 240.0,
+        "built_up_area_sqm": 180.0,
+        "rear_setback_m": 0.0,
+        "source_pdf_page": 1,
+    }

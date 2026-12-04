@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 if TYPE_CHECKING:
     from app.services.dbmodel import User
 
+from app.pdf_intel.normalizer import MissingPlanFacts
 from app.rag.multi_agent_graph import get_multi_agent_graph
 from app.routes.auth import require_auth
 from app.routes.rag import _persist_report
@@ -42,8 +43,8 @@ VERDICTS = {
 
 
 class SetbackLookupRequest(BaseModel):
-    jurisdiction: Jurisdiction = Field(default=Jurisdiction.PANCHAYAT)
-    occupancy: OccupancyGroup = Field(default=OccupancyGroup.A1_RESIDENTIAL)
+    jurisdiction: Jurisdiction
+    occupancy: OccupancyGroup
     occupancy_subtype: Optional[OccupancySubtype] = None
     building_height_m: float = Field(..., gt=0)
     built_up_area_sqm: float = Field(..., gt=0)
@@ -99,21 +100,62 @@ def get_rule_tables() -> Dict[str, Any]:
     return load_rule_data()
 
 
-@router.post("/check/pdf")
-async def check_architectural_pdf(
-    file: UploadFile = File(...),
-    actor: Optional["User"] = Depends(require_auth),
-) -> Dict[str, Any]:
-    """Upload an architectural drawing PDF for automated compliance auditing.
+# Where a fact came from (app/pdf_intel/normalizer.py); anything else is dropped.
+FACT_SOURCES = {
+    "area statement",
+    "OCR",
+    "title block",
+    "title block keyword",
+    "vision model",
+    "entered",
+}
 
-    Extracts Area Statement schedule, title block metadata, runs deterministic
-    symbolic rules, critiques statutory concessions, and provides remediations.
-    """
+
+class FactsCheckRequest(BaseModel):
+    """Plan facts the user reviewed or entered (blank = not stated)."""
+
+    facts: PlanFacts
+    fact_sources: Dict[str, str] = Field(default_factory=dict)
+    document_name: Optional[str] = Field(default=None, max_length=200)
+
+
+def _clean_sources(
+    sources: Optional[Dict[str, str]], facts: PlanFacts
+) -> Dict[str, str]:
+    stated = {k for k, v in facts.model_dump().items() if v is not None}
+    return {
+        k: v for k, v in (sources or {}).items() if k in stated and v in FACT_SOURCES
+    }
+
+
+def _missing_facts_error(exc: MissingPlanFacts) -> HTTPException:
+    """422 naming the facts to enter, with what the drawing did state."""
+    return HTTPException(
+        status_code=422,
+        detail={
+            "message": str(exc),
+            "missing_facts": exc.missing,
+            "extracted": exc.extracted,
+            "fact_sources": exc.sources,
+        },
+    )
+
+
+def _fact_lines(facts: PlanFacts, sources: Dict[str, str]) -> List[str]:
+    lines = []
+    for key, value in facts.model_dump(mode="json").items():
+        if value is None or key.startswith("bounding_box") or key == "source_pdf_page":
+            continue
+        source = sources.get(key)
+        lines.append(f"{key}: {value}" + (f" ({source})" if source else ""))
+    return lines
+
+
+async def _read_upload(file: UploadFile) -> Path:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(
             status_code=400, detail="Uploaded file must be a PDF document."
         )
-
     content = await file.read(MAX_UPLOAD_SIZE + 1)
     if len(content) == 0:
         raise HTTPException(status_code=400, detail="Uploaded PDF is empty.")
@@ -127,67 +169,136 @@ async def check_architectural_pdf(
             status_code=400,
             detail="Corrupted or invalid PDF document (missing %PDF magic header).",
         )
-
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
         tmp.write(content)
-        tmp_path = Path(tmp.name)
+        return Path(tmp.name)
 
+
+async def _run_graph(state: Dict[str, Any]) -> Dict[str, Any]:
     try:
-        graph = get_multi_agent_graph()
-        result = await graph.ainvoke({"pdf_path": str(tmp_path)})
-
-        facts: PlanFacts = result["plan_facts"]
-        critic = result["critic_result"]
-        evaluation_dict = dict(result.get("symbolic_result", {}))
-        status = evaluation_dict.get("status") or (
-            "pass" if critic["is_compliant"] else "fail"
-        )
-        evaluation_dict["violations"] = critic["active_violations"]
-        evaluation_dict["applied_concessions"] = critic["applied_concessions"]
-        evaluation_dict["concessions_eligible"] = critic["eligible_concessions"]
-
-        persist_payload = {
-            "summary": result["executive_summary"],
-            "extracted_facts": [
-                f"{k}: {v}"
-                for k, v in facts.model_dump().items()
-                if not k.startswith("bounding_box")
-            ],
-            "violations": critic["active_violations"],
-            "retrieved_rules": [
-                {"rule_id": c, "source": "KBR 2019", "excerpt": c, "score": 1.0}
-                for c in evaluation_dict.get("rule_citations", [])
-            ],
-            "verification": result.get("verification"),
-        }
-        _persist_report(
-            plan_text=f"Uploaded PDF: {file.filename or 'drawing.pdf'}",
-            source="pdf_v2",
-            result=persist_payload,
-            user_id=actor.user_id if actor is not None else None,
-        )
-
-        return {
-            "is_compliant": status == "pass",
-            "status": status,
-            "verdict": VERDICTS[status],
-            "executive_summary": result["executive_summary"],
-            "plan_facts": facts.model_dump(),
-            "evaluation": evaluation_dict,
-            "violations": critic["active_violations"],
-            "exonerated_violations": critic["exonerated_violations"],
-            "applied_concessions": critic["applied_concessions"],
-            "eligible_concessions": critic["eligible_concessions"],
-            "remediations": result["remediations"],
-            "verification": result.get("verification"),
-            "telemetry": result.get("telemetry", {}),
-            "report_id": persist_payload.get("report_id"),
-        }
+        return await get_multi_agent_graph().ainvoke(state)
+    except MissingPlanFacts as exc:
+        raise _missing_facts_error(exc)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+def _check_response(
+    result: Dict[str, Any], plan_text: str, source: str, actor: Optional["User"]
+) -> Dict[str, Any]:
+    """Shape a graph result for the client and save it as a report."""
+    facts: PlanFacts = result["plan_facts"]
+    sources = dict(result.get("fact_sources") or {})
+    critic = result["critic_result"]
+    evaluation_dict = dict(result.get("symbolic_result", {}))
+    status = evaluation_dict.get("status") or (
+        "pass" if critic["is_compliant"] else "fail"
+    )
+    evaluation_dict["violations"] = critic["active_violations"]
+    evaluation_dict["applied_concessions"] = critic["applied_concessions"]
+    evaluation_dict["concessions_eligible"] = critic["eligible_concessions"]
+
+    persist_payload = {
+        "status": status,
+        "summary": result["executive_summary"],
+        "extracted_facts": _fact_lines(facts, sources),
+        "violations": critic["active_violations"],
+        "retrieved_rules": [
+            {"rule_id": c, "source": "KBR 2019", "excerpt": c, "score": 1.0}
+            for c in evaluation_dict.get("rule_citations", [])
+        ],
+        "verification": result.get("verification"),
+    }
+    _persist_report(
+        plan_text=plan_text,
+        source=source,
+        result=persist_payload,
+        user_id=actor.user_id if actor is not None else None,
+    )
+    return {
+        "is_compliant": status == "pass",
+        "status": status,
+        "verdict": VERDICTS[status],
+        "executive_summary": result["executive_summary"],
+        "plan_facts": facts.model_dump(mode="json"),
+        "fact_sources": sources,
+        "evaluation": evaluation_dict,
+        "violations": critic["active_violations"],
+        "exonerated_violations": critic["exonerated_violations"],
+        "applied_concessions": critic["applied_concessions"],
+        "eligible_concessions": critic["eligible_concessions"],
+        "remediations": result["remediations"],
+        "verification": result.get("verification"),
+        "telemetry": result.get("telemetry", {}),
+        "report_id": persist_payload.get("report_id"),
+    }
+
+
+@router.post("/check/pdf")
+async def check_architectural_pdf(
+    file: UploadFile = File(...),
+    actor: Optional["User"] = Depends(require_auth),
+) -> Dict[str, Any]:
+    """Check an architectural drawing PDF (saved as a report).
+
+    Only facts the drawing states are used. When it does not state the
+    jurisdiction, occupancy, plot area or built-up area, the response is 422
+    with ``detail.missing_facts`` and what was read (``detail.extracted``), so
+    the user can enter them and call ``/check/facts``.
+    """
+    tmp_path = await _read_upload(file)
+    try:
+        result = await _run_graph({"pdf_path": str(tmp_path)})
     finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+        tmp_path.unlink(missing_ok=True)
+    return _check_response(
+        result,
+        plan_text=f"Uploaded PDF: {file.filename or 'drawing.pdf'}",
+        source="pdf_v2",
+        actor=actor,
+    )
+
+
+@router.post("/check/facts")
+async def check_reviewed_facts(
+    req: FactsCheckRequest,
+    actor: Optional["User"] = Depends(require_auth),
+) -> Dict[str, Any]:
+    """Re-run the checks on facts the user reviewed or entered (saved as a report).
+
+    Facts the user typed are sent with source ``entered``; reports show it.
+    """
+    sources = _clean_sources(req.fact_sources, req.facts)
+    result = await _run_graph({"plan_facts": req.facts, "fact_sources": sources})
+    name = req.document_name or "facts entered by hand"
+    return _check_response(
+        result,
+        plan_text=f"Reviewed facts: {name}",
+        source="facts_v2",
+        actor=actor,
+    )
+
+
+def _pdf_response(result: Dict[str, Any], document_name: Optional[str]) -> Response:
+    facts: PlanFacts = result["plan_facts"]
+    evaluation = ComplianceEvaluation(**result["symbolic_result"])
+    pdf_bytes = generate_compliance_pdf_report_v2(
+        facts=facts,
+        evaluation=evaluation,
+        remediations=result.get("remediations"),
+        document_title=document_name or "Plan facts entered by hand",
+        fact_sources=result.get("fact_sources") or {},
+    )
+    stem = Path(document_name or "plan").stem
+    safe_stem = re.sub(r"[^a-zA-Z0-9_\-]", "_", stem) or "plan"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'attachment; filename="KBR_self_assessment_{safe_stem}.pdf"',
+            "Content-Type": "application/pdf",
+        },
+    )
 
 
 @router.post("/check/pdf/export-report")
@@ -196,56 +307,23 @@ async def check_pdf_and_export_report(
     actor: Optional["User"] = Depends(require_auth),
 ) -> Response:
     """Upload a PDF plan and download the advisory self-assessment report (not an LSGD document)."""
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(
-            status_code=400, detail="Uploaded file must be a PDF document."
-        )
-
-    content = await file.read(MAX_UPLOAD_SIZE + 1)
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded PDF is empty.")
-    if len(content) > MAX_UPLOAD_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail="File too large. Maximum upload size is 25 MB.",
-        )
-    if not content.lstrip().startswith(b"%PDF"):
-        raise HTTPException(
-            status_code=400,
-            detail="Corrupted or invalid PDF document (missing %PDF magic header).",
-        )
-
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-        tmp.write(content)
-        tmp_path = Path(tmp.name)
-
+    tmp_path = await _read_upload(file)
     try:
-        graph = get_multi_agent_graph()
-        result = await graph.ainvoke({"pdf_path": str(tmp_path)})
-        facts: PlanFacts = result["plan_facts"]
-        evaluation = ComplianceEvaluation(**result["symbolic_result"])
-
-        pdf_bytes = generate_compliance_pdf_report_v2(
-            facts=facts,
-            evaluation=evaluation,
-            remediations=result.get("remediations"),
-            document_title=file.filename,
-        )
-
-        safe_stem = re.sub(r"[^a-zA-Z0-9_\-]", "_", Path(file.filename).stem) or "plan"
-        return Response(
-            content=pdf_bytes,
-            media_type="application/pdf",
-            headers={
-                "Content-Disposition": f'attachment; filename="KBR_self_assessment_{safe_stem}.pdf"',
-                "Content-Type": "application/pdf",
-            },
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        result = await _run_graph({"pdf_path": str(tmp_path)})
     finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+        tmp_path.unlink(missing_ok=True)
+    return _pdf_response(result, file.filename)
+
+
+@router.post("/reports/pdf")
+async def export_report_from_facts(
+    req: FactsCheckRequest,
+    actor: Optional["User"] = Depends(require_auth),
+) -> Response:
+    """Advisory self-assessment PDF for reviewed facts (lists each fact's source)."""
+    sources = _clean_sources(req.fact_sources, req.facts)
+    result = await _run_graph({"plan_facts": req.facts, "fact_sources": sources})
+    return _pdf_response(result, req.document_name)
 
 
 class KSmartExportRequest(BaseModel):

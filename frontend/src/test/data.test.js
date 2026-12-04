@@ -35,7 +35,7 @@ describe('deriveStatus', () => {
 
 describe('meta maps', () => {
   it('has display metadata for every derivable status', () => {
-    for (const s of ['compliant', 'review', 'violation', 'insufficient']) {
+    for (const s of ['compliant', 'incomplete', 'review', 'violation', 'insufficient']) {
       expect(STATUS_META[s], s).toBeTruthy()
       expect(STATUS_META[s].label).toBeTruthy()
     }

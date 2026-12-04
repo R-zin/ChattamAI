@@ -234,9 +234,14 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/rules/data/kbr_rules.json` | Every KPBR / KMBR value the symbolic engine uses (Tables 4, 6, 9, 10, Rule 26(4)/(6), Rule 50, low-risk), each with its gazette notification, page and quote |
 | `app/rules/rulebook.py` | Read-only access to the rule data (`rulebook_for()`, `Rulebook.yard_row()`, `coverage_fsi()`, `cite()`) |
 | `app/rules/evaluator.py` | `evaluate_plan_facts()`: coverage, FSI, yards (minimum and average, height increment, Rule 26(4) reductions), parking, small plots; enumerates unknown category/subtype and returns pass / fail / needs_input per check |
-| `app/rules/models.py` | `PlanFacts` (validated plan facts), `RuleCheck`, `RuleViolation`, `ComplianceEvaluation` (`status` pass / fail / incomplete) |
-| `app/routes/rag_v2.py` | `/api/v2/*`: evaluate (what-if), setbacks lookup, rule tables, PDF check / report export, JSON export |
-| `app/services/pdf_report_v2.py` | Advisory self-assessment PDF built from the engine's checks |
+| `app/rules/models.py` | `PlanFacts` (validated plan facts; only jurisdiction, occupancy, plot and built-up area required, the rest `None` = not stated), `RuleCheck`, `RuleViolation`, `ComplianceEvaluation` (`status` pass / fail / incomplete) |
+| `app/pdf_intel/normalizer.py` | `read_plan_values_from_pdf()` (stated facts + their sources; OCR and vision fallbacks), `plan_facts_from_values()` / `MissingPlanFacts` (the required facts the drawing lacks); never fills in a value |
+| `app/pdf_intel/vision_extractor.py` | Vision-model reading of a drawing; `_stated_values()` keeps only what the model states |
+| `app/pdf_intel/drawing_extractor.py` | Title block: jurisdiction and occupancy as stated (`title block`) or guessed from wording (`title block keyword`), else `None` |
+| `app/routes/rag_v2.py` | `/api/v2/*`: evaluate (what-if), setbacks lookup, rule tables, `check/pdf` (422 with `missing_facts` when a required fact is not stated), `check/facts` (re-check reviewed facts, saved), PDF export from a drawing or from reviewed facts (`reports/pdf`), JSON export |
+| `app/services/pdf_report_v2.py` | Advisory self-assessment PDF built from the engine's checks, listing each plan fact with its source or "not stated" |
+| `app/services/report_model.py` | `Report` row + `derive_status()` (engine status kept; `insufficient` when no rule was retrieved) |
+| `frontend/src/components/FactsReview.jsx` | Facts review form in the PDF workbench: blank = not stated, edited facts are sent with source `entered` |
 | `scripts/refresh_gazette_fixture.py` | Saves the text of every cited gazette page to `tests/fixtures/gazette_rule_pages.json` |
 | `app/amendments/sources.py` | Verified official sources (LSGD gazette PDFs, Sanketham bundles), `KBR<year>.pdf` probes, LSGD feed parsing (`parse_gazette_feed`), candidate order |
 | `app/amendments/fetcher.py` | Allowlisted, redirect-checked, size-capped GET: `fetch_pdf` (ETag aware), `fetch_json` |

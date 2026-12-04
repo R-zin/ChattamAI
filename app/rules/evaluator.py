@@ -45,6 +45,18 @@ NOT_CHECKED = [
 ]
 
 FACT_LABELS = {
+    "jurisdiction": "panchayat or municipality",
+    "plot_area_sqm": "plot area",
+    "built_up_area_sqm": "built-up area",
+    "ground_coverage_sqm": "covered (ground floor) area",
+    "building_height_m": "building height",
+    "number_of_floors": "number of floors",
+    "front_setback_m": "front yard distance",
+    "rear_setback_m": "rear yard distance",
+    "side_setback_1_m": "side yard 1 distance",
+    "side_setback_2_m": "side yard 2 distance",
+    "parking_slots_provided": "car parking spaces provided",
+    "road_width_m": "access road width",
     "panchayat_category": "panchayat category (I or II)",
     "occupancy_subtype": "occupancy sub-type",
     "occupancy": "occupancy group",
@@ -269,17 +281,32 @@ def _differs(outcomes, group_attr: str, key) -> bool:
 
 
 # -- coverage and FSI ------------------------------------------------------------------
+def _coverage_pct(facts: PlanFacts) -> Optional[float]:
+    if facts.ground_coverage_sqm is None:
+        return None
+    return round(facts.ground_coverage_sqm / facts.plot_area_sqm * 100, 2)
+
+
 def _coverage(
     facts: PlanFacts, rb: Rulebook, sc: Scenario, small_plot: bool
 ) -> Outcome:
-    pct = facts.ground_coverage_sqm / facts.plot_area_sqm * 100
-    actual = round(pct, 2)
     if small_plot:
         return Outcome(
             "not_applicable",
-            actual=actual,
+            actual=_coverage_pct(facts),
             detail="Coverage does not apply to buildings on small plots (Rule 50(3)).",
         )
+    if facts.ground_coverage_sqm is None:
+        return Outcome(
+            "needs_input",
+            missing=("ground_coverage_sqm",),
+            detail=(
+                "The covered area (the largest area the building covers at any "
+                "storey) is not stated."
+            ),
+        )
+    pct = facts.ground_coverage_sqm / facts.plot_area_sqm * 100
+    actual = round(pct, 2)
     limits = rb.coverage_fsi(facts.occupancy, sc.subtype, sc.category)
     if limits is None:
         return Outcome(
@@ -390,12 +417,21 @@ def _limit_text(limits) -> str:
 
 
 # -- yards -------------------------------------------------------------------------------
-def _required_yard(values: YardValues, height: float, inc: dict) -> Tuple[float, float]:
+def _required_yard(
+    values: YardValues, height: Optional[float], inc: dict
+) -> Tuple[float, float]:
+    """Minimum and average yard for ``height`` (Rule 26(6)).
+
+    ``height=None`` gives the most any height can require: the increment stops
+    once the minimum yard reaches ``until_minimum_m``.
+    """
+    cap = max(0.0, inc["until_minimum_m"] - values.minimum)
     add = 0.0
-    if height > inc["above_height_m"] + EPS:
+    if height is None:
+        add = cap
+    elif height > inc["above_height_m"] + EPS:
         steps = math.ceil((height - inc["above_height_m"]) / inc["per_height_m"] - EPS)
-        add = steps * inc["add_m"]
-        add = min(add, max(0.0, inc["until_minimum_m"] - values.minimum))
+        add = min(steps * inc["add_m"], cap)
     return round(values.minimum + add, 2), round(values.average + add, 2)
 
 
@@ -422,7 +458,8 @@ def _yards(facts: PlanFacts, rb: Rulebook, sc: Scenario) -> Dict[str, Outcome]:
             for name, _, _ in YARDS
         }
     inc = rb.height_increment
-    inc_sources = (inc["source"],) if height > inc["above_height_m"] + EPS else ()
+    raised = height is not None and height > inc["above_height_m"] + EPS
+    inc_sources = (inc["source"],) if raised or height is None else ()
     row_txt = f"Table 4 row {row.sl_no}"
     row_note = (f"Table 4 row {row.sl_no}: {row.label}.",)
     out: Dict[str, Outcome] = {}
@@ -431,67 +468,115 @@ def _yards(facts: PlanFacts, rb: Rulebook, sc: Scenario) -> Dict[str, Outcome]:
         values = (
             row.front if name == "front" else row.rear if name == "rear" else row.side
         )
-        req_min, req_avg = _required_yard(values, height, inc)
-        a_min = getattr(facts, YARD_FIELDS[name][0])
-        a_avg = getattr(facts, YARD_FIELDS[name][1])
+        min_field, avg_field = YARD_FIELDS[name]
+        a_min = getattr(facts, min_field)
+        a_avg = getattr(facts, avg_field)
+        # Lowest and highest requirement over the heights the building may have.
+        low = _required_yard(values, height if height is not None else 0.0, inc)
+        high = _required_yard(values, height, inc)
+        req_min, req_avg = low
         need = f"minimum {_fmt(req_min)} m, average {_fmt(req_avg)} m ({row_txt}"
-        need += f", raised for {_fmt(height)} m height)" if inc_sources else ")"
+        if height is None:
+            need += (
+                f", for a height up to {_fmt(inc['above_height_m'])} m; more above it)"
+            )
+        else:
+            need += f", raised for {_fmt(height)} m height)" if raised else ")"
+        if a_min is None:
+            out[name] = Outcome(
+                "needs_input",
+                required=req_min,
+                missing=(min_field,),
+                detail=f"The plan does not state this yard; it needs a {need}.",
+                sources=inc_sources,
+            )
+            continue
         if a_min + EPS < req_min:
             short[name] = (
                 a_min,
                 req_min,
                 f"narrowest distance {_fmt(a_min)} m is below the {need}",
             )
-        elif a_avg is not None and a_avg + EPS < req_avg:
+            continue
+        if a_avg is not None and a_avg + EPS < req_avg:
             short[name] = (
                 a_avg,
                 req_avg,
                 f"average width {_fmt(a_avg)} m is below the {need}",
             )
-        elif a_avg is not None or a_min + EPS >= req_avg:
+            continue
+        top_min, top_avg = high
+        avg_known_ok = a_avg is not None and a_avg + EPS >= top_avg
+        if a_min + EPS >= top_min and (avg_known_ok or a_min + EPS >= top_avg):
             shown = a_avg if a_avg is not None else a_min
             out[name] = Outcome(
                 "pass",
                 actual=a_min,
-                required=req_min,
-                detail=f"Narrowest {_fmt(a_min)} m, average {'≥ ' if a_avg is None else ''}{_fmt(shown)} m; {need}.",
-                sources=inc_sources,
-            )
-        else:
-            out[name] = Outcome(
-                "needs_input",
-                actual=a_min,
-                required=req_min,
-                missing=(YARD_FIELDS[name][1],),
+                required=top_min,
                 detail=(
-                    f"Narrowest distance {_fmt(a_min)} m meets the minimum; the average width "
-                    f"must also be at least {_fmt(req_avg)} m. {need[0].upper() + need[1:]}."
+                    f"Narrowest {_fmt(a_min)} m, average {'≥ ' if a_avg is None else ''}"
+                    f"{_fmt(shown)} m; {need}."
                 ),
                 sources=inc_sources,
             )
+            continue
+        missing: Tuple[str, ...] = ()
+        if height is None:
+            missing += ("building_height_m",)
+        if a_avg is None and a_min + EPS < top_avg:
+            missing += (avg_field,)
+        if height is None:
+            detail = (
+                f"Narrowest distance {_fmt(a_min)} m meets the {need}. Above "
+                f"{_fmt(inc['above_height_m'])} m the yards grow by "
+                f"{_fmt(inc['add_m'])} m per {_fmt(inc['per_height_m'])} m of height "
+                f"(Rule 26(6)); the building height is not stated."
+            )
+        else:
+            detail = (
+                f"Narrowest distance {_fmt(a_min)} m meets the minimum; the average width "
+                f"must also be at least {_fmt(req_avg)} m. {need[0].upper() + need[1:]}."
+            )
+        out[name] = Outcome(
+            "needs_input",
+            actual=a_min,
+            required=req_min,
+            missing=missing,
+            detail=detail,
+            sources=inc_sources,
+        )
     _apply_reductions(facts, rb, row.sl_no, short, out, inc_sources)
     return {name: replace(o, notes=o.notes + row_note) for name, o in out.items()}
+
+
+def _within(value: Optional[float], limit: float) -> Optional[bool]:
+    """``value <= limit``, or None when the value is not stated."""
+    return None if value is None else value <= limit + EPS
 
 
 def _apply_reductions(facts, rb, sl_no, short, out, inc_sources) -> None:
     red1 = rb.yard_reduction("no_opening_0_5m")
     red2 = rb.yard_reduction("abut_with_consent")
     height, bua = facts.building_height_m, facts.built_up_area_sqm
-    elig1 = sl_no in red1["rows"] and height <= red1["max_height_m"] + EPS
+    # True / False, or None when the building height is not stated.
+    low1 = _within(height, red1["max_height_m"])
+    low2 = _within(height, red2["max_height_m"])
+    elig1 = low1 if sl_no in red1["rows"] else False
     elig2 = (
-        facts.occupancy.value in red2["occupancies"]
+        low2
+        if facts.occupancy.value in red2["occupancies"]
         and bua <= red2["built_up_le"] + EPS
-        and height <= red2["max_height_m"] + EPS
+        else False
     )
-    candidates: Dict[str, dict] = {}
+    candidates: Dict[str, Tuple[dict, bool]] = {}  # yard -> (proviso, height known)
     for name in ("rear", "side_1", "side_2"):
         if name not in short:
             continue
         a_min = getattr(facts, YARD_FIELDS[name][0])
-        if elig1 and a_min + EPS >= red1["reduced_to_m"]:
-            candidates[name] = red1
-        elif elig2:
-            candidates[name] = red2
+        if elig1 is not False and a_min + EPS >= red1["reduced_to_m"]:
+            candidates[name] = (red1, elig1 is True)
+        elif elig2 is not False:
+            candidates[name] = (red2, elig2 is True)
     # Only one side yard may be reduced (the rear yard as well).
     sides = [s for s in ("side_1", "side_2") if s in candidates]
     blocked = None
@@ -500,9 +585,9 @@ def _apply_reductions(facts, rb, sl_no, short, out, inc_sources) -> None:
         blocked = sides[1] if keep == sides[0] else sides[0]
         candidates.pop(blocked)
     for name, (actual, required, why) in short.items():
-        red = candidates.get(name)
+        found = candidates.get(name)
         a_min = getattr(facts, YARD_FIELDS[name][0])
-        if red is None:
+        if found is None:
             extra = (
                 " Only one side yard may be reduced under Rule 26(4)."
                 if name == blocked
@@ -516,26 +601,26 @@ def _apply_reductions(facts, rb, sl_no, short, out, inc_sources) -> None:
                 sources=inc_sources,
             )
             continue
+        red, height_known = found
         cite = f"{rb.abbr} r.{red['source']['rule']}"
         limit = (
             "0.5 m"
             if red["id"] == "no_opening_0_5m"
             else "less than 0.5 m (or abut the boundary)"
         )
-        base_detail = f"The {why}. {cite} allows it to be reduced to {limit} if there is {red['condition']}."
+        base_detail = (
+            f"The {why}. {cite} allows it to be reduced to {limit} if there is "
+            f"{red['condition']}"
+            + (
+                ""
+                if height_known
+                else f" and the building is at most {_fmt(red['max_height_m'])} m high"
+            )
+            + "."
+        )
         sources = inc_sources + (red["source"],)
         openings = facts.yards_without_openings
-        if openings is None:
-            out[name] = Outcome(
-                "needs_input",
-                actual=actual,
-                required=required,
-                missing=("yards_without_openings",),
-                detail=base_detail,
-                sources=sources,
-            )
-            continue
-        if name not in openings:
+        if openings is not None and name not in openings:
             out[name] = Outcome(
                 "fail",
                 actual=actual,
@@ -544,16 +629,28 @@ def _apply_reductions(facts, rb, sl_no, short, out, inc_sources) -> None:
                 sources=sources,
             )
             continue
-        if (
-            red["id"] == "abut_with_consent"
-            and facts.adjoining_owner_consent is not True
-        ):
-            status = "fail" if facts.adjoining_owner_consent is False else "needs_input"
+        if red["id"] == "abut_with_consent" and facts.adjoining_owner_consent is False:
             out[name] = Outcome(
-                status,
+                "fail",
                 actual=actual,
                 required=required,
-                missing=("adjoining_owner_consent",) if status == "needs_input" else (),
+                detail=base_detail + " The adjoining owner has not consented.",
+                sources=sources,
+            )
+            continue
+        missing: Tuple[str, ...] = ()
+        if not height_known:
+            missing += ("building_height_m",)
+        if openings is None:
+            missing += ("yards_without_openings",)
+        if red["id"] == "abut_with_consent" and facts.adjoining_owner_consent is None:
+            missing += ("adjoining_owner_consent",)
+        if missing:
+            out[name] = Outcome(
+                "needs_input",
+                actual=actual,
+                required=required,
+                missing=missing,
                 detail=base_detail,
                 sources=sources,
             )
@@ -592,6 +689,42 @@ def _table10_required(
     return _ceil(_table10_spaces(row, area))
 
 
+def _provided_txt(provided: Optional[int]) -> str:
+    return (
+        f"{provided} provided"
+        if provided is not None
+        else "the number provided is not stated"
+    )
+
+
+def _decide(provided: Optional[int], low: int, high: int, detail: str, **kw) -> Outcome:
+    """Compare spaces provided with a requirement known to lie in [low, high].
+
+    ``kw["missing_if_between"]`` names the fact that would narrow the range.
+    """
+    between = kw.pop("missing_if_between", ())
+    if provided is None:
+        return Outcome(
+            "needs_input",
+            required=high if low == high else None,
+            missing=("parking_slots_provided",),
+            detail=detail,
+            **kw,
+        )
+    if provided >= high:
+        return Outcome("pass", actual=provided, required=high, detail=detail, **kw)
+    if provided < low:
+        return Outcome("fail", actual=provided, required=low, detail=detail, **kw)
+    return Outcome(
+        "needs_input",
+        actual=provided,
+        required=None,
+        missing=tuple(between),
+        detail=detail,
+        **kw,
+    )
+
+
 def _parking(facts: PlanFacts, rb: Rulebook, sc: Scenario, small_plot: bool) -> Outcome:
     provided = facts.parking_slots_provided
     if small_plot:
@@ -620,24 +753,19 @@ def _parking(facts: PlanFacts, rb: Rulebook, sc: Scenario, small_plot: bool) -> 
             required=0,
             detail=f"No car parking is required for {_fmt(area)} m² (Table 10).",
         )
-    basis = "total floor area" if tfa is not None else "built-up area"
-    detail = f"{required} space(s) required for {_fmt(area)} m² {basis}; {provided} provided."
-    if provided >= required:
-        if tfa is None:
-            detail += " (Total floor area not given; the built-up area gives the upper bound.)"
-        return Outcome("pass", actual=provided, required=required, detail=detail)
     if tfa is not None:
-        return Outcome("fail", actual=provided, required=required, detail=detail)
-    return Outcome(
-        "needs_input",
-        actual=provided,
-        required=required,
-        missing=("total_floor_area_sqm",),
-        detail=(
-            f"Parking is calculated on total floor area (Rule 29(3)). With the built-up area "
-            f"{required} space(s) would be needed and {provided} are provided; the total floor "
-            "area may need fewer."
-        ),
+        detail = (
+            f"{required} space(s) required for {_fmt(area)} m² total floor area; "
+            f"{_provided_txt(provided)}."
+        )
+        return _decide(provided, required, required, detail)
+    detail = (
+        f"Parking is calculated on total floor area (Rule 29(3)), which is not stated. "
+        f"With the built-up area of {_fmt(area)} m² at most {required} space(s) are "
+        f"needed; {_provided_txt(provided)}."
+    )
+    return _decide(
+        provided, 0, required, detail, missing_if_between=("total_floor_area_sqm",)
     )
 
 
@@ -678,46 +806,26 @@ def _apartment_parking(facts: PlanFacts, rb: Rulebook, pk: dict) -> Outcome:
 
     areas = facts.dwelling_unit_floor_areas_sqm
     if areas is not None:
-        spaces = sum(_band(bands, a) for a in areas)
-        required = total(spaces)
+        required = total(sum(_band(bands, a) for a in areas))
         detail = (
             f"{required} space(s) required for {units} dwelling units (Table 9, plus "
-            f"{int(visitors * 100)} % for visitors, Rule 29(6)); {provided} provided."
+            f"{int(visitors * 100)} % for visitors, Rule 29(6)); "
+            f"{_provided_txt(provided)}."
         )
-        return Outcome(
-            "pass" if provided >= required else "fail",
-            actual=provided,
-            required=required,
-            detail=detail,
-            sources=sources,
-        )
+        return _decide(provided, required, required, detail, sources=sources)
     rates = [b["spaces_per_unit"] for b in bands]
     low, high = total(min(rates) * units), total(max(rates) * units)
-    if provided >= high:
-        return Outcome(
-            "pass",
-            actual=provided,
-            required=high,
-            sources=sources,
-            detail=f"{provided} spaces cover the most Table 9 can require for {units} units ({high}).",
-        )
-    if provided < low:
-        return Outcome(
-            "fail",
-            actual=provided,
-            required=low,
-            sources=sources,
-            detail=f"{units} dwelling units need at least {low} spaces (Table 9 and Rule 29(6)); {provided} provided.",
-        )
-    return Outcome(
-        "needs_input",
-        actual=provided,
+    detail = (
+        f"{units} dwelling units need between {low} and {high} spaces depending on each "
+        f"unit's floor area (Table 9 and Rule 29(6)); {_provided_txt(provided)}."
+    )
+    return _decide(
+        provided,
+        low,
+        high,
+        detail,
         sources=sources,
-        missing=("dwelling_unit_floor_areas_sqm",),
-        detail=(
-            f"{units} dwelling units need between {low} and {high} spaces depending on each "
-            f"unit's floor area (Table 9); {provided} provided."
-        ),
+        missing_if_between=("dwelling_unit_floor_areas_sqm",),
     )
 
 
@@ -779,6 +887,24 @@ def _violation(
         statutory_clause=clause,
         concession_applied=concession,
         page_number=page,
+    )
+
+
+def _limit_outcome(
+    value: Optional[float], limit: float, fact: str, rule_text: str, unit: str
+) -> Outcome:
+    if value is None:
+        return Outcome(
+            "needs_input",
+            required=limit,
+            missing=(fact,),
+            detail=f"Not stated; {rule_text}.",
+        )
+    return Outcome(
+        "pass" if value <= limit + EPS else "fail",
+        actual=value,
+        required=limit,
+        detail=f"{_fmt(value)} {unit}; {rule_text}.",
     )
 
 
@@ -863,11 +989,12 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
         floors.outcomes.append(
             (
                 scenarios[0],
-                Outcome(
-                    "pass" if n <= sp["max_floors"] else "fail",
-                    actual=n,
-                    required=sp["max_floors"],
-                    detail=f"{n} floor(s); small plots allow {sp['max_floors']} floors and a stair room.",
+                _limit_outcome(
+                    n,
+                    sp["max_floors"],
+                    "number_of_floors",
+                    f"small plots allow {sp['max_floors']} floors and a stair room",
+                    unit="floor(s)",
                 ),
             )
         )
@@ -882,11 +1009,12 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
         height.outcomes.append(
             (
                 scenarios[0],
-                Outcome(
-                    "pass" if h <= sp["max_height_m"] + EPS else "fail",
-                    actual=h,
-                    required=sp["max_height_m"],
-                    detail=f"{_fmt(h)} m; small plots allow {_fmt(sp['max_height_m'])} m excluding the stair room.",
+                _limit_outcome(
+                    h,
+                    sp["max_height_m"],
+                    "building_height_m",
+                    f"small plots allow {_fmt(sp['max_height_m'])} m excluding the stair room",
+                    unit="m",
                 ),
             )
         )
@@ -922,7 +1050,8 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
             continue
         if facts.built_up_area_sqm >= row["built_up_lt"]:
             continue
-        if "max_storeys" in row and facts.number_of_floors > row["max_storeys"]:
+        floors = facts.number_of_floors
+        if "max_storeys" in row and floors is not None and floors > row["max_storeys"]:
             continue
         subtype = facts.occupancy_subtype
         if (
@@ -936,7 +1065,10 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
             if "max_storeys" in row
             else ""
         )
-        condition = f" if it is {row['condition']}" if "condition" in row else ""
+        conditions = [f"it is {row['condition']}"] if "condition" in row else []
+        if "max_storeys" in row and floors is None:
+            conditions.append(f"it has at most {row['max_storeys']} storeys")
+        condition = f" if {' and '.join(conditions)}" if conditions else ""
         eligible.append(
             f"Low-risk building ({rb.abbr} r.2(1)(bna)){condition}: Group {row['occupancy']} "
             f"under {_fmt(row['built_up_lt'])} m²{storeys}, single occupancy; the "
@@ -990,9 +1122,7 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
         missing_facts=missing,
         not_checked=not_checked,
         rules_version=rb.version,
-        coverage_percent=round(
-            facts.ground_coverage_sqm / facts.plot_area_sqm * 100, 2
-        ),
+        coverage_percent=_coverage_pct(facts),
         # Summary limits only when every case has the same one (the checks
         # carry the per-case detail).
         max_coverage_percent=(

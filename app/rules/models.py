@@ -106,12 +106,14 @@ class PlanFacts(BaseModel):
     Yard distances (``*_setback_m``) are the narrowest distance between the
     building and that plot boundary; the ``*_avg_m`` fields are the average
     width (yard area / boundary length) that Table 4 also limits since 2025.
-    Optional facts left empty are reported as ``needs_input`` when a check
-    depends on them, never guessed.
+    Only the plot, the built-up area, the jurisdiction and the occupancy are
+    required. Anything else left empty (``None``) means the plan does not
+    state it: a check that depends on it is reported as ``needs_input``,
+    never filled with an assumed value.
     """
 
     jurisdiction: Jurisdiction = Field(
-        default=Jurisdiction.PANCHAYAT,
+        ...,
         description="Local authority jurisdiction (KPBR for Panchayat, KMBR for Municipality)",
     )
     panchayat_category: Optional[PanchayatCategory] = Field(
@@ -119,7 +121,7 @@ class PlanFacts(BaseModel):
         description="Category I or II Village Panchayat (KPBR Table 6 limits differ); ignored for municipalities",
     )
     occupancy: OccupancyGroup = Field(
-        default=OccupancyGroup.A1_RESIDENTIAL,
+        ...,
         description="Occupancy group under Rule 25",
     )
     occupancy_subtype: Optional[OccupancySubtype] = Field(
@@ -144,18 +146,18 @@ class PlanFacts(BaseModel):
             "parking, service rooms etc. (Rule 2(1)(aqa)); the basis for FSI and parking"
         ),
     )
-    ground_coverage_sqm: float = Field(
-        ...,
+    ground_coverage_sqm: Optional[float] = Field(
+        default=None,
         gt=0,
         description="Covered area: the largest area covered by the building at any storey",
     )
-    building_height_m: float = Field(
-        ...,
+    building_height_m: Optional[float] = Field(
+        default=None,
         gt=0,
         description="Height of the building in metres (stair rooms excluded)",
     )
-    number_of_floors: int = Field(
-        default=1,
+    number_of_floors: Optional[int] = Field(
+        default=None,
         ge=1,
         description="Number of floors, excluding the stair room",
     )
@@ -168,28 +170,28 @@ class PlanFacts(BaseModel):
         default=None,
         description="Floor area of each dwelling unit (apartments; Table 9 parking)",
     )
-    road_width_m: float = Field(
-        ...,
+    road_width_m: Optional[float] = Field(
+        default=None,
         gt=0,
-        description="Abutting access road width in metres",
+        description="Abutting access road width in metres (recorded; no check uses it yet)",
     )
-    front_setback_m: float = Field(
-        ...,
+    front_setback_m: Optional[float] = Field(
+        default=None,
         ge=0,
         description="Narrowest distance from the front plot boundary to the building, in metres",
     )
-    rear_setback_m: float = Field(
-        ...,
+    rear_setback_m: Optional[float] = Field(
+        default=None,
         ge=0,
         description="Narrowest distance from the rear plot boundary to the building, in metres",
     )
-    side_setback_1_m: float = Field(
-        ...,
+    side_setback_1_m: Optional[float] = Field(
+        default=None,
         ge=0,
         description="Narrowest distance from side boundary 1 to the building, in metres",
     )
-    side_setback_2_m: float = Field(
-        ...,
+    side_setback_2_m: Optional[float] = Field(
+        default=None,
         ge=0,
         description="Narrowest distance from side boundary 2 to the building, in metres",
     )
@@ -213,8 +215,8 @@ class PlanFacts(BaseModel):
         default=None,
         description="Written consent of the adjoining owner for a side/rear yard under 50 cm (Rule 26(4))",
     )
-    parking_slots_provided: int = Field(
-        default=0,
+    parking_slots_provided: Optional[int] = Field(
+        default=None,
         ge=0,
         description="Number of car parking spaces provided on site",
     )
@@ -257,7 +259,11 @@ class PlanFacts(BaseModel):
         for min_field, avg_field in YARD_FIELDS.values():
             minimum = getattr(self, min_field)
             average = getattr(self, avg_field)
-            if average is not None and average + 0.005 < minimum:
+            if (
+                minimum is not None
+                and average is not None
+                and average + 0.005 < minimum
+            ):
                 raise ValueError(
                     f"{avg_field} cannot be below the narrowest distance {min_field}"
                 )
@@ -352,7 +358,7 @@ class ComplianceEvaluation(BaseModel):
     base_fsi: Optional[float] = None
     max_fsi_permitted: Optional[float] = None
     parking_required: Optional[int] = None
-    parking_slots_provided: int = 0
+    parking_slots_provided: Optional[int] = None
     concessions_eligible: List[str] = Field(default_factory=list)
     applied_concessions: List[str] = Field(default_factory=list)
     rule_citations: List[str] = Field(default_factory=list)

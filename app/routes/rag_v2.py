@@ -21,10 +21,10 @@ from app.rules.models import (
     ComplianceEvaluation,
     Jurisdiction,
     OccupancyGroup,
+    OccupancySubtype,
     PlanFacts,
 )
-from app.rules.tables_far import TABLE_4_SPECS
-from app.rules.tables_setbacks import calculate_required_setbacks
+from app.rules.rulebook import load_rule_data, rulebook_for
 from app.services.pdf_report_v2 import generate_compliance_pdf_report_v2
 
 router = APIRouter(prefix="/api/v2", tags=["symbolic-compliance-v2"])
@@ -32,12 +32,22 @@ logger = logging.getLogger(__name__)
 
 MAX_UPLOAD_SIZE = 25 * 1024 * 1024  # 25 MiB safety cap
 
+# Engine status -> short verdict shown to users. Never "compliant"/"approved":
+# the checks are an advisory self-assessment of the rules modelled.
+VERDICTS = {
+    "pass": "No issues found",
+    "fail": "Issues found",
+    "incomplete": "Incomplete: more information needed",
+}
+
 
 class SetbackLookupRequest(BaseModel):
-    building_height_m: float = Field(..., gt=0)
-    road_width_m: float = Field(default=3.0, gt=0)
+    jurisdiction: Jurisdiction = Field(default=Jurisdiction.PANCHAYAT)
     occupancy: OccupancyGroup = Field(default=OccupancyGroup.A1_RESIDENTIAL)
-    is_small_plot: bool = Field(default=False)
+    occupancy_subtype: Optional[OccupancySubtype] = None
+    building_height_m: float = Field(..., gt=0)
+    built_up_area_sqm: float = Field(..., gt=0)
+    plot_area_sqm: float = Field(..., gt=0)
 
 
 @router.post(
@@ -57,40 +67,36 @@ def evaluate_compliance(facts: PlanFacts) -> ComplianceEvaluation:
 
 @router.post("/rules/setbacks-lookup")
 def lookup_setbacks(req: SetbackLookupRequest) -> Dict[str, Any]:
-    """Look up required statutory setbacks for given building parameters."""
-    setbacks = calculate_required_setbacks(
-        height_m=req.building_height_m,
-        road_width_m=req.road_width_m,
-        occupancy=req.occupancy,
-        is_small_plot=req.is_small_plot,
+    """Minimum and average yards from Table 4 (Rule 26) for the given building."""
+    rb = rulebook_for(req.jurisdiction)
+    row = rb.yard_row(
+        req.occupancy, req.occupancy_subtype, req.built_up_area_sqm, req.plot_area_sqm
     )
+    if row is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Table 4 has no row for this occupancy and built-up area.",
+        )
+    from app.rules.evaluator import _required_yard
+
+    inc = rb.height_increment
+    yards = {}
+    for name, values in (("front", row.front), ("rear", row.rear), ("side", row.side)):
+        minimum, average = _required_yard(values, req.building_height_m, inc)
+        yards[name] = {"minimum_m": minimum, "average_m": average}
     return {
-        "building_height_m": req.building_height_m,
-        "road_width_m": req.road_width_m,
-        "occupancy": req.occupancy.value,
-        "is_small_plot": req.is_small_plot,
-        "required_setbacks_m": setbacks,
-        "statutory_citation": "KMBR/KPBR 2019 Rule 25 / Table 6",
+        "rules_version": rb.version,
+        "table_4_row": row.sl_no,
+        "row_label": row.label,
+        "required_yards": yards,
+        "citation": rb.cite(rb.yards_source()),
     }
 
 
 @router.get("/rules/tables")
 def get_rule_tables() -> Dict[str, Any]:
-    """Return compiled KMBR/KPBR 2019 statutory tables for reference."""
-    tables_summary = {
-        name.value: {
-            "max_coverage_pct": spec["max_coverage"],
-            "base_far": spec["base_far"],
-            "max_far": spec["max_far"],
-            "citation": spec["citation"],
-        }
-        for name, spec in TABLE_4_SPECS.items()
-    }
-    return {
-        "table_4_coverage_far": tables_summary,
-        "small_plot_threshold_sqm": 125.0,
-        "small_plot_cents_approx": 3.08,
-    }
+    """The sourced KPBR / KMBR rule values the engine uses (app/rules/data)."""
+    return load_rule_data()
 
 
 @router.post("/check/pdf")
@@ -133,9 +139,8 @@ async def check_architectural_pdf(
         facts: PlanFacts = result["plan_facts"]
         critic = result["critic_result"]
         evaluation_dict = dict(result.get("symbolic_result", {}))
-        evaluation_dict["is_compliant"] = critic["is_compliant"]
-        evaluation_dict["summary_verdict"] = (
-            "Compliant" if critic["is_compliant"] else "Non-Compliant"
+        status = evaluation_dict.get("status") or (
+            "pass" if critic["is_compliant"] else "fail"
         )
         evaluation_dict["violations"] = critic["active_violations"]
         evaluation_dict["applied_concessions"] = critic["applied_concessions"]
@@ -163,8 +168,9 @@ async def check_architectural_pdf(
         )
 
         return {
-            "is_compliant": critic["is_compliant"],
-            "verdict": "Compliant" if critic["is_compliant"] else "Non-Compliant",
+            "is_compliant": status == "pass",
+            "status": status,
+            "verdict": VERDICTS[status],
             "executive_summary": result["executive_summary"],
             "plan_facts": facts.model_dump(),
             "evaluation": evaluation_dict,
@@ -217,16 +223,7 @@ async def check_pdf_and_export_report(
         graph = get_multi_agent_graph()
         result = await graph.ainvoke({"pdf_path": str(tmp_path)})
         facts: PlanFacts = result["plan_facts"]
-        eval_dict = result["symbolic_result"]
-        evaluation = ComplianceEvaluation(**eval_dict)
-        evaluation.violations = [
-            v
-            for v in evaluation.violations
-            if v.parameter
-            in {x["parameter"] for x in result["critic_result"]["active_violations"]}
-        ]
-        evaluation.is_compliant = result["critic_result"]["is_compliant"]
-        evaluation.applied_concessions = result["critic_result"]["applied_concessions"]
+        evaluation = ComplianceEvaluation(**result["symbolic_result"])
 
         pdf_bytes = generate_compliance_pdf_report_v2(
             facts=facts,
@@ -284,9 +281,16 @@ def export_ksmart_payload(
             ),
         },
         "compliance_summary": {
-            "overall_status": "NO_ISSUES_FOUND"
-            if ev.is_compliant
-            else "REVISION_REQUIRED",
+            "overall_status": {
+                "pass": "NO_ISSUES_FOUND",
+                "fail": "REVISION_REQUIRED",
+                "incomplete": "INCOMPLETE",
+            }[ev.status or ("pass" if ev.is_compliant else "fail")],
+            "checks_needing_input": [
+                c.id for c in ev.checks if c.status == "needs_input"
+            ],
+            "missing_facts": ev.missing_facts,
+            "rules_version": ev.rules_version,
             "total_violations_count": len(ev.violations),
             "ground_coverage_percent": ev.coverage_percent,
             "max_permissible_coverage_percent": ev.max_coverage_percent,

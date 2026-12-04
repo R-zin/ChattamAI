@@ -389,3 +389,64 @@ def test_scanned_pdf_ocr_failure_falls_through_to_clear_error(
     )
     with pytest.raises(ValueError, match="Failed to extract mandatory parameters"):
         build_plan_facts_from_pdf(_blank_pdf(tmp_path))
+
+
+def test_total_floor_area_is_kept_apart_from_built_up_area():
+    from app.pdf_intel.area_statement_parser import _extract_from_text
+
+    data = _extract_from_text(
+        "AREA STATEMENT\n"
+        "Plot Area: 300.00 Sq.m\n"
+        "Total Built-up Area: 260.00 Sq.m\n"
+        "Total Floor Area: 231.50 Sq.m\n"
+        "No. of Dwelling Units: 1\n"
+        "Category II Grama Panchayat\n"
+    )
+    assert data["built_up_area_sqm"] == 260.0
+    assert data["total_floor_area_sqm"] == 231.5
+    assert data["dwelling_units"] == 1
+    assert data["panchayat_category"] == "II"
+
+
+@pytest.mark.parametrize(
+    "line,expected",
+    [
+        ("Panchayat Category: I", "I"),
+        ("Category-I Village Panchayat", "I"),
+        ("category 2 panchayat", "II"),
+        ("Occupancy Category: A1", None),
+    ],
+)
+def test_panchayat_category_parsing(line, expected):
+    from app.pdf_intel.area_statement_parser import _extract_from_text
+
+    assert _extract_from_text(line).get("panchayat_category") == expected
+
+
+def test_normalizer_passes_new_facts_and_drops_impossible_total_floor_area(
+    tmp_path: Path,
+):
+    def plan(total_floor: float) -> Path:
+        path = tmp_path / f"plan_{total_floor}.pdf"
+        doc = fitz.open()
+        doc.new_page().insert_text(
+            (50, 50),
+            "Plot Area: 300.00 Sq.m\n"
+            "Ground Floor Area: 120.00 Sq.m\n"
+            "Total Built-up Area: 210.00 Sq.m\n"
+            f"Total Floor Area: {total_floor:.2f} Sq.m\n"
+            "Front Setback: 3.50 m\n"
+            "No. of Units: 4\n"
+            "Panchayat Category: II\n",
+        )
+        doc.save(str(path))
+        doc.close()
+        return path
+
+    facts = build_plan_facts_from_pdf(plan(190.0))
+    assert facts.total_floor_area_sqm == 190.0
+    assert facts.dwelling_units == 4
+    assert facts.panchayat_category is not None
+    assert facts.panchayat_category.value == "II"
+    # Above the built-up area it cannot be right; it is left for the engine to ask.
+    assert build_plan_facts_from_pdf(plan(250.0)).total_floor_area_sqm is None

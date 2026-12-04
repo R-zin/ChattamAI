@@ -87,6 +87,85 @@ describe('VisualWorkbench', () => {
     expect(screen.getByText(/awaiting architectural blueprint/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /sample/i })).not.toBeInTheDocument()
   })
+
+  it('shows the engine checks, including ones that need more information', async () => {
+    routes['/api/v2/check/pdf'] = {
+      status: 'incomplete',
+      is_compliant: false,
+      verdict: 'Incomplete: more information needed',
+      executive_summary: 'No issues found in the checks that could be run, but 1 check needs more information.',
+      plan_facts: {
+        jurisdiction: 'panchayat',
+        occupancy: 'A1',
+        panchayat_category: null,
+        plot_area_sqm: 250,
+        built_up_area_sqm: 180,
+        total_floor_area_sqm: null,
+        ground_coverage_sqm: 100,
+        building_height_m: 8,
+        number_of_floors: 2,
+        dwelling_units: null,
+        front_setback_m: 3.2,
+        rear_setback_m: 1.6,
+        side_setback_1_m: 1.1,
+        side_setback_2_m: 1.0,
+      },
+      evaluation: {
+        status: 'incomplete',
+        is_compliant: false,
+        rules_version: 'KPBR 2019 as amended to 2025-10-29',
+        coverage_percent: 40,
+        max_coverage_percent: null,
+        fsi_actual: 0.72,
+        fsi_basis: 'built_up_area',
+        violations: [],
+        missing_facts: ['dwelling_units'],
+        not_checked: ['Access width (Rule 28, Tables 7-8A)'],
+        checks: [
+          {
+            id: 'coverage',
+            parameter: 'Ground Coverage',
+            status: 'pass',
+            actual_value: 40,
+            required_value: null,
+            comparison: 'max',
+            unit: '%',
+            rule_reference: 'KPBR 2019 r.27(2), Table 6 (G.O.(P) No.54/2025/LSGD p.43-44)',
+            detail: 'Category I panchayat: the limit is 65 %; Category II panchayat: the limit is 60 %.',
+          },
+          {
+            id: 'parking',
+            parameter: 'Car Parking Slots',
+            status: 'needs_input',
+            actual_value: 0,
+            required_value: null,
+            comparison: 'min',
+            unit: 'slots',
+            rule_reference: 'KPBR 2019 r.29(2), Table 9',
+            detail: 'Table 9 sets parking only for apartments; give the number of dwelling units.',
+          },
+        ],
+      },
+      violations: [],
+      remediations: [],
+    }
+    const { container } = at('/workbench', <VisualWorkbench />)
+    const input = screen.getByTestId('workbench-file')
+    fireEvent.change(input, {
+      target: { files: [new File(['%PDF-1.4'], 'house.pdf', { type: 'application/pdf' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /check plan/i }))
+
+    expect(await screen.findByText('INCOMPLETE: MORE INFORMATION NEEDED')).toBeInTheDocument()
+    expect(screen.getByText('NEEDS INPUT')).toBeInTheDocument()
+    expect(screen.getByText(/give the number of dwelling units/i)).toBeInTheDocument()
+    expect(screen.getByText(/Category II panchayat: the limit is 60 %/)).toBeInTheDocument()
+    expect(screen.getAllByText('Not stated').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText(/Access width/)).toBeInTheDocument()
+    // No limit that the backend did not send, and no official-looking branding.
+    expect(screen.queryByText(/Max: 65/)).not.toBeInTheDocument()
+    expect(container.textContent).not.toMatch(/2\.75|COMPLIANT|K-Smart LSGD|Official LSGD/)
+  })
 })
 
 describe('Reports', () => {

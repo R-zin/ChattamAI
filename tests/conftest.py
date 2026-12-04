@@ -54,6 +54,9 @@ os.environ.setdefault(
     "DATABASE_URL",
     "sqlite:///" + str(Path(tempfile.gettempdir()) / "agent5_test_suite.db"),
 )
+# The suite is offline: vectors always live in a local FAISS index, whatever a
+# developer's .env selects (Pinecone tests build their backend explicitly).
+os.environ["VECTOR_STORE_PROVIDER"] = "faiss"
 
 from app.rag.embeddings import EmbeddingProvider  # noqa: E402
 from app.rag.graph import SYSTEM_ANALYZE_REPAIR  # noqa: E402

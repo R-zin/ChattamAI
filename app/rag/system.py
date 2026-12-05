@@ -147,7 +147,7 @@ class RAGSystem:
             self.settings, "embedding_provider", "nim"
         )
         self.embedding_model: str = getattr(
-            self.settings, "embedding_model", "nvidia/nemotron-3-embed-1b"
+            self.settings, "embedding_model", "nvidia/nemotron-3.5-embed-1b"
         )
         self._provider = None
         self._store: Optional[RuleVectorStore] = None

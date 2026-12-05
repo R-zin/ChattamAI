@@ -53,8 +53,10 @@ logger = logging.getLogger(__name__)
 # L2-distance vectors with new cosine-similarity vectors. 2 -> 3 introduces
 # hybrid (BM25 + cosine) retrieval and the optional ANN dense index. 3 -> 4:
 # chunks are structure-aware and embedded together with their heading context,
-# so vectors written by v3 are not comparable.
-_INDEX_VERSION = 4
+# so vectors written by v3 are not comparable. 4 -> 5: chunks are embedded as
+# passages (input_type) by nvidia/nemotron-3.5-embed-1b, which replaced the
+# retired nemotron-3-embed-1b; searches embed as queries.
+_INDEX_VERSION = 5
 
 # BM25 is a pure-python optional dependency. If it is not installed we degrade
 # gracefully to dense-only retrieval (``hybrid_available`` is False).
@@ -286,6 +288,16 @@ class RuleVectorStore:
         # different backend location (e.g. another Pinecone namespace).
         if data.get("version") != _INDEX_VERSION:
             return None
+        # Vectors from another embedding model are not comparable, even when
+        # the dimension is the same (FAISS only checks the dimension).
+        model = _model_name(self.provider)
+        if model and data.get("model") and data["model"] != model:
+            logger.info(
+                "Saved index was embedded with %s, not %s; rebuilding.",
+                data["model"],
+                model,
+            )
+            return None
         for key, value in self.backend.fingerprint().items():
             if data.get(key) != value:
                 return None
@@ -423,7 +435,8 @@ class RuleVectorStore:
         return len(self._texts)
 
     def _embed_queries(self, queries: List[str]) -> np.ndarray:
-        q = self.provider.embed(list(queries))
+        embed_query = getattr(self.provider, "embed_query", self.provider.embed)
+        q = embed_query(list(queries))
         return l2_normalize(np.ascontiguousarray(q, dtype="float32"))
 
     def _dense_rows(self, queries: List[str]) -> List[List[float]]:

@@ -141,9 +141,10 @@ def test_hybrid_search_is_deterministic(index_dir):
 # ---------------------------------------------------------------------------
 # version bump ignores old-format indexes
 # ---------------------------------------------------------------------------
-def test_version_is_bumped_to_4():
-    # 4 = structure-aware chunks embedded together with their heading context.
-    assert _INDEX_VERSION == 4
+def test_version_is_bumped_to_5():
+    # 4 = structure-aware chunks embedded together with their heading context;
+    # 5 = embedded as passages by nemotron-3.5-embed-1b (queries as queries).
+    assert _INDEX_VERSION == 5
 
 
 def test_old_version_index_is_ignored_and_rebuilt(index_dir):

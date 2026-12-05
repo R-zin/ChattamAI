@@ -227,7 +227,7 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/rag/lexicon.py` | KBR domain lexicon: lexical tokenizer, query synonyms, regulated `TOPICS`, fact parsing |
 | `app/rag/grounding.py` | Citation grounding of findings against retrieved excerpts |
 | `app/rag/qa.py` | Rulebook Q&A with verified citations and abstention |
-| `app/rag/embeddings.py` | `EmbeddingProvider` ABC + OpenAI/NVIDIA backends + `EmbeddingCache` wrapper, `l2_normalize` |
+| `app/rag/embeddings.py` | `EmbeddingProvider` ABC (`embed` for passages, `embed_query` for searches) + OpenAI/NVIDIA backends + `EmbeddingCache` wrapper, `l2_normalize` |
 | `app/rag/llm.py` | LLM clients (`ClaudeClient`, `OpenRouter`) behind the `complete()` seam, timeout/retries |
 | `app/rag/prompts.py` | `SYSTEM_*` prompts + `format_rules_for_prompt` / `build_analyze_user` |
 | `app/rag/ocr.py` | Opt-in OCR (Tesseract via Pillow/PyMuPDF) + text normalisation |

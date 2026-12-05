@@ -414,8 +414,10 @@ async def aextract_facts(state: ComplianceState, ctx: Context) -> dict:
     async def _warm_plan_embedding() -> None:
         provider = getattr(ctx.store, "provider", None)
         if provider is not None and hasattr(provider, "embed"):
+            # plan_text is a retrieval *query*: warm the query embedding.
+            embed_query = getattr(provider, "embed_query", provider.embed)
             try:
-                await asyncio.to_thread(provider.embed, [state["plan_text"]])
+                await asyncio.to_thread(embed_query, [state["plan_text"]])
             except Exception:  # warm-up is best-effort; never fail the node
                 logger.debug(
                     "extract_facts: plan embedding warm-up failed", exc_info=True

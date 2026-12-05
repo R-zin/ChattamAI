@@ -17,7 +17,7 @@ against the KBR and flags potential violations.
 - **FastAPI** — HTTP API (`app/main.py`)
 - **LangGraph** — orchestrates the multi-step compliance workflow (`app/rag/graph.py`)
 - **FAISS** (CPU) — vector store for KBR chunks (`app/rag/vectorstore.py`)
-- **Embeddings** (NVIDIA NIM `nvidia/nemotron-3-embed-1b` or OpenAI `text-embedding-3-small`,
+- **Embeddings** (NVIDIA NIM `nvidia/nemotron-3.5-embed-1b` or OpenAI `text-embedding-3-small`,
   chosen with `EMBEDDING_PROVIDER`) — for semantic retrieval
 - **Analysis LLM** chosen with `LLM_PROVIDER`: Google Gemini (`gemini-2.5-flash`, official
   `google-genai` SDK), NVIDIA NIM Nemotron (`nvidia/nemotron-3.5-super-vl-120b-a12b`),
@@ -117,7 +117,7 @@ every credential exists. The cached `get_settings()` is the single source of tru
 | `EMBEDDING_PROVIDER` | `nim` if an NVIDIA key is set, else `openai` | Set explicitly. Placeholder keys (`none`, `null`, empty) count as unset. |
 | `OPENAI_API_KEY` | — | Needed when `EMBEDDING_PROVIDER=openai`. No usable key ⇒ `embeddings_ready=False`. |
 | `OPENAI_BASE_URL` | — | Optional proxy for embeddings |
-| `EMBEDDING_MODEL` | provider default | Embedding model (`nvidia/nemotron-3-embed-1b` for NIM, `text-embedding-3-small` for OpenAI) |
+| `EMBEDDING_MODEL` | provider default | Embedding model (`nvidia/nemotron-3.5-embed-1b` for NIM, `text-embedding-3-small` for OpenAI) |
 | `EMBEDDING_DIM` | `2048` (NIM) / `1536` (OpenAI) | Must match the model; a mismatch rebuilds the index |
 | `AUTO_INGEST` | `1` | Seed KBR docs and build the index in the background on first boot when it is empty |
 | `KBR_SEED_DIR` | `<repo>/seed/kbr` | Pristine KBR corpus copied into `KBR_DATA_DIR` when it is empty (the Docker image sets `/app/seed/kbr`) |

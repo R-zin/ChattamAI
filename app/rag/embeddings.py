@@ -57,14 +57,23 @@ def l2_normalize(matrix: np.ndarray) -> np.ndarray:
 
 
 class EmbeddingProvider(ABC):
-    """Turns text into fixed-size vectors."""
+    """Turns text into fixed-size vectors.
+
+    ``embed`` is for the text that is indexed (passages); ``embed_query`` is
+    for search queries. Asymmetric retrieval models (NVIDIA) embed the two
+    differently; for the others ``embed_query`` is ``embed``.
+    """
 
     dim: int
 
     @abstractmethod
     def embed(self, texts: List[str]) -> np.ndarray:
-        """Return a (len(texts), dim) float32 array."""
+        """Return a (len(texts), dim) float32 array for passages (indexed text)."""
         raise NotImplementedError
+
+    def embed_query(self, texts: List[str]) -> np.ndarray:
+        """Return a (len(texts), dim) float32 array for search queries."""
+        return self.embed(texts)
 
     def embed_normalized(self, texts: List[str]) -> np.ndarray:
         """Return L2-normalized embeddings (unit length) for cosine search."""
@@ -166,10 +175,19 @@ class EmbeddingCache(EmbeddingProvider):
             del self._entries[k]
 
     def embed(self, texts: List[str]) -> np.ndarray:
+        return self._cached(texts, self.provider.embed, "")
+
+    def embed_query(self, texts: List[str]) -> np.ndarray:
+        # Queries and passages embed differently on asymmetric models, so they
+        # are cached under different keys.
+        embed_query = getattr(self.provider, "embed_query", self.provider.embed)
+        return self._cached(texts, embed_query, "query\0")
+
+    def _cached(self, texts: List[str], embed_fn, prefix: str) -> np.ndarray:
         if not texts:
             return np.empty((0, self.dim), dtype="float32")
         now = time.time()
-        keys = [_cache_key(t) for t in texts]
+        keys = [_cache_key(prefix + t) for t in texts]
         out: List[Optional[np.ndarray]] = [None] * len(texts)
         to_fetch_idx: List[int] = []
         to_fetch_txt: List[str] = []
@@ -189,7 +207,7 @@ class EmbeddingCache(EmbeddingProvider):
         # Embed misses outside the lock so concurrent callers aren't serialised
         # on a slow network round-trip.
         if to_fetch_txt:
-            fresh = self.provider.embed(to_fetch_txt)
+            fresh = embed_fn(to_fetch_txt)
             with self._lock:
                 insert_time = time.time()
                 self._prune_expired_locked(insert_time)
@@ -209,14 +227,18 @@ class EmbeddingCache(EmbeddingProvider):
 class NvidiaEmbeddingProvider(EmbeddingProvider):
     """NVIDIA NIM embedding provider (via OpenAI SDK pointing to NVIDIA NIM).
 
-    Defaults to the free `nvidia/nemotron-3-embed-1b` model (2048-dim) and
-    the NVIDIA hosted API catalog (https://integrate.api.nvidia.com/v1).
+    Defaults to `nvidia/nemotron-3.5-embed-1b` (2048-dim) on the NVIDIA hosted
+    API catalog (https://integrate.api.nvidia.com/v1). It replaced
+    `nvidia/nemotron-3-embed-1b`, which NVIDIA retired on 2026-11-23 (the API
+    answers 410 Gone). NVIDIA retrieval models are asymmetric and need
+    ``input_type``: ``passage`` for indexed text (``embed``) and ``query`` for
+    searches (``embed_query``); the wrong one costs retrieval accuracy.
     Batches large input lists into chunks of `batch_size` (default 64) to
     prevent request timeouts and payload limits.
     """
 
     DEFAULT_BASE_URL = "https://integrate.api.nvidia.com/v1"
-    DEFAULT_MODEL = "nvidia/nemotron-3-embed-1b"
+    DEFAULT_MODEL = "nvidia/nemotron-3.5-embed-1b"
     DEFAULT_DIM = 2048
 
     def __init__(
@@ -284,6 +306,12 @@ class NvidiaEmbeddingProvider(EmbeddingProvider):
         )
 
     def embed(self, texts: List[str]) -> np.ndarray:
+        return self._embed(texts, "passage")
+
+    def embed_query(self, texts: List[str]) -> np.ndarray:
+        return self._embed(texts, "query")
+
+    def _embed(self, texts: List[str], input_type: str) -> np.ndarray:
         if not texts:
             return np.empty((0, self.dim), dtype="float32")
         cleaned = [t.strip() or " " for t in texts]
@@ -292,9 +320,19 @@ class NvidiaEmbeddingProvider(EmbeddingProvider):
         batches = [cleaned[i : i + step] for i in range(0, len(cleaned), step)]
         parts = []
         for batch in batches:
-            resp = self._client.embeddings.create(model=self.model, input=batch)
+            resp = self._client.embeddings.create(
+                model=self.model,
+                input=batch,
+                extra_body={"input_type": input_type},
+            )
             ordered = sorted(resp.data, key=lambda d: d.index)
             part = np.array([d.embedding for d in ordered], dtype="float32")
+            if part.ndim != 2 or part.shape[1] != self.dim:
+                raise RuntimeError(
+                    f"Embedding model '{self.model}' returned vectors of size "
+                    f"{part.shape[-1] if part.ndim else 0}, expected {self.dim}. "
+                    "Set EMBEDDING_DIM to the model's dimension."
+                )
             parts.append(part)
 
         return np.concatenate(parts, axis=0) if len(parts) > 1 else parts[0]

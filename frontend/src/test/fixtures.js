@@ -120,7 +120,7 @@ export const INDEX_STATS = {
     { source: 'Municipal Building Rules 1999.pdf', chunks: 685, rules: 74, pages: 96 },
   ],
   embedding_provider: 'nim',
-  embedding_model: 'nvidia/nemotron-3-embed-1b',
+  embedding_model: 'nvidia/nemotron-3.5-embed-1b',
   embedding_dim: 2048,
   retrieval_strategy: 'advanced',
   hybrid: true,

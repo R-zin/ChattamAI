@@ -117,7 +117,8 @@ def _default_embedding_model() -> str:
         return explicit.strip()
     provider = _default_embedding_provider()
     if provider in ("nim", "nvidia", "nemotron"):
-        return "nvidia/nemotron-3-embed-1b"
+        # nemotron-3-embed-1b was retired by NVIDIA on 2026-11-23 (410 Gone).
+        return "nvidia/nemotron-3.5-embed-1b"
     return "text-embedding-3-small"
 
 

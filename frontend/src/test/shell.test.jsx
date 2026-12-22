@@ -10,10 +10,7 @@ import { stubBackend } from './fixtures.js'
 afterEach(() => vi.unstubAllGlobals())
 
 const NAV = [
-  ['Dashboard', '/'],
-  ['PDF Visual Workbench', '/workbench'],
-  ['New Compliance Check', '/new-check'],
-  ['Reports', '/reports'],
+  ['Applications', '/applications'],
   ['KBR Knowledge Base', '/kbr'],
   ['Settings', '/settings'],
 ]
@@ -42,6 +39,12 @@ describe('AppShell', () => {
     const current = links.filter((l) => l.querySelector('[aria-current="page"]'))
     expect(current).toHaveLength(1)
     expect(current[0]).toHaveTextContent(label)
+  })
+
+  it('keeps Applications current on a case page', () => {
+    renderShell('/applications/7')
+    const link = within(screen.getByRole('navigation')).getByRole('link', { name: 'Applications' })
+    expect(link.querySelector('[aria-current="page"]')).not.toBeNull()
   })
 
   it('renders content in a main landmark with a skip link', () => {

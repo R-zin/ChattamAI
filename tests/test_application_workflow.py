@@ -29,13 +29,15 @@ def advance(**kw):
     return w.check_advance(**base)
 
 
-def test_stages_are_in_order_and_have_no_fee_or_inspection():
+def test_stages_are_in_order():
     assert w.STAGES == (
         "start",
         "documents",
         "facts_review",
         "scrutiny",
         "queries",
+        "fee_estimate",
+        "inspection_readiness",
         "ready_to_submit",
     )
 
@@ -85,10 +87,32 @@ def test_queries_stage_guards():
             open_queries=2,
             acknowledge_open_queries=True,
         )
-        == "ready_to_submit"
+        == "fee_estimate"
     )
     assert (
         advance(stage="queries", scrutinised_version=2, facts_version=2)
+        == "fee_estimate"
+    )
+
+
+def test_stages_after_queries_need_fresh_scrutiny_and_confirmed_documents():
+    done = dict(scrutinised_version=2, facts_version=2)
+    assert advance(stage="fee_estimate", **done) == "inspection_readiness"
+    for stage in ("fee_estimate", "inspection_readiness"):
+        with pytest.raises(w.WorkflowError) as e:
+            advance(stage=stage, scrutinised_version=1, facts_version=2)
+        assert e.value.code == "stale_scrutiny"
+    with pytest.raises(w.WorkflowError) as e:
+        advance(stage="inspection_readiness", unconfirmed_items=1, **done)
+    assert e.value.code == "unconfirmed_items"
+    assert advance(stage="inspection_readiness", **done) == "ready_to_submit"
+    assert (
+        advance(
+            stage="inspection_readiness",
+            unconfirmed_items=3,
+            acknowledge_unconfirmed_items=True,
+            **done,
+        )
         == "ready_to_submit"
     )
 
@@ -151,3 +175,13 @@ def test_reconcile_opens_resolves_and_reopens():
     by = {u["check_id"]: u for u in up}
     assert by["front_yard"]["opened_in_run"] == 3
     assert all(u["status"] == "open" for u in up)
+
+
+def test_run_diff_and_changed_facts():
+    current = [{"check_id": c} for c in ("a", "b", "c")]
+    assert w.run_diff(current, opened=["a"], reopened=["c"]) == ["b"]
+    assert w.changed_facts(None, {"x": 1}) == []
+    assert w.changed_facts({"x": 1, "y": 2}, {"x": 1, "y": 3, "z": 4}) == [
+        {"fact": "y", "from": 2, "to": 3},
+        {"fact": "z", "from": None, "to": 4},
+    ]

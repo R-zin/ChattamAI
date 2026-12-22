@@ -1,0 +1,1115 @@
+{
+ "application_id": 1,
+ "title": "House at Chattam",
+ "stage": "queries",
+ "stages": [
+  "start",
+  "documents",
+  "facts_review",
+  "scrutiny",
+  "queries",
+  "fee_estimate",
+  "inspection_readiness",
+  "ready_to_submit"
+ ],
+ "latest_status": "fail",
+ "open_queries": 5,
+ "scrutiny_runs": 2,
+ "scrutiny_stale": false,
+ "latest_report_id": 2,
+ "created_at": "2026-12-22T06:14:03.672023",
+ "updated_at": "2026-12-22T06:14:03.739885",
+ "facts": {
+  "jurisdiction": "panchayat",
+  "occupancy": "A1",
+  "plot_area_sqm": 400.0,
+  "built_up_area_sqm": 95.0,
+  "front_setback_m": 1.0,
+  "rear_setback_m": 2.0,
+  "number_of_floors": 2,
+  "dwelling_units": 1,
+  "side_setback_1_m": 1.5
+ },
+ "fact_sources": {
+  "front_setback_m": "entered",
+  "plot_area_sqm": "entered",
+  "number_of_floors": "entered",
+  "rear_setback_m": "entered",
+  "built_up_area_sqm": "entered",
+  "dwelling_units": "entered",
+  "occupancy": "entered",
+  "jurisdiction": "entered",
+  "side_setback_1_m": "entered"
+ },
+ "missing_required_facts": [],
+ "manual_entry": true,
+ "latest_result": {
+  "status": "fail",
+  "verdict": "Issues found",
+  "executive_summary": "1 issue found against KPBR 2019 as amended to 2025-10-29 for Group A1: Front Setback. Revise before applying. Also, 4 checks (Ground Coverage, Rear Setback, Side Setback 1, Side Setback 2) need more information from the plan.",
+  "evaluation": {
+   "status": "fail",
+   "is_compliant": false,
+   "summary_verdict": "1 issue found; 4 checks need more information (covered (ground floor) area, building height, average rear yard width, average width of side yard 1, side yard 2 distance) (KPBR 2019 as amended to 2025-10-29)",
+   "violations": [
+    {
+     "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+     "parameter": "Front Setback",
+     "severity": "high",
+     "actual_value": 1.0,
+     "required_value": 1.8,
+     "unit": "m",
+     "deficit": 0.8,
+     "description": "The narrowest distance 1 m is below the minimum 1.8 m, average 3 m (Table 4 row 1, for a height up to 10 m; more above it).",
+     "statutory_clause": "Table 4: Minimum and average yards",
+     "concession_applied": null,
+     "page_number": null
+    }
+   ],
+   "checks": [
+    {
+     "id": "coverage",
+     "parameter": "Ground Coverage",
+     "status": "needs_input",
+     "actual_value": null,
+     "required_value": null,
+     "comparison": "max",
+     "unit": "%",
+     "rule_reference": "KPBR 2019 r.27(2), Table 6 (G.O.(P) No.54/2025/LSGD p.43-44)",
+     "detail": "The covered area (the largest area the building covers at any storey) is not stated.",
+     "missing_facts": [
+      "ground_coverage_sqm"
+     ],
+     "notes": [],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "27(2)",
+       "table": "6",
+       "pages": [
+        43,
+        44
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "fsi",
+     "parameter": "Floor Space Index (FAR/FSI)",
+     "status": "pass",
+     "actual_value": 0.24,
+     "required_value": null,
+     "comparison": "max",
+     "unit": "ratio",
+     "rule_reference": "KPBR 2019 r.27(2), Table 6 (G.O.(P) No.54/2025/LSGD p.43-44)",
+     "detail": "Total floor area not given; with the built-up area the FSI is at most 0.24. Category I panchayat: the limit is 3 without fee, 4 with the additional fee; Category II panchayat: the maximum is 2.5.",
+     "missing_facts": [],
+     "notes": [],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "27(2)",
+       "table": "6",
+       "pages": [
+        43,
+        44
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "front_yard",
+     "parameter": "Front Setback",
+     "status": "fail",
+     "actual_value": 1.0,
+     "required_value": 1.8,
+     "comparison": "min",
+     "unit": "m",
+     "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+     "detail": "The narrowest distance 1 m is below the minimum 1.8 m, average 3 m (Table 4 row 1, for a height up to 10 m; more above it).",
+     "missing_facts": [],
+     "notes": [
+      "Table 4 row 1: Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²."
+     ],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(4)",
+       "table": "4",
+       "pages": [
+        37,
+        38,
+        39
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      },
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(6)",
+       "table": null,
+       "pages": [
+        41
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "rear_yard",
+     "parameter": "Rear Setback",
+     "status": "needs_input",
+     "actual_value": 2.0,
+     "required_value": 1.0,
+     "comparison": "min",
+     "unit": "m",
+     "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+     "detail": "Narrowest distance 2 m meets the minimum 1 m, average 1.5 m (Table 4 row 1, for a height up to 10 m; more above it). Above 10 m the yards grow by 0.5 m per 3 m of height (Rule 26(6)); the building height is not stated.",
+     "missing_facts": [
+      "building_height_m",
+      "rear_setback_avg_m"
+     ],
+     "notes": [
+      "Table 4 row 1: Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²."
+     ],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(4)",
+       "table": "4",
+       "pages": [
+        37,
+        38,
+        39
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      },
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(6)",
+       "table": null,
+       "pages": [
+        41
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "side_yard_1",
+     "parameter": "Side Setback 1",
+     "status": "needs_input",
+     "actual_value": 1.5,
+     "required_value": 1.0,
+     "comparison": "min",
+     "unit": "m",
+     "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+     "detail": "Narrowest distance 1.5 m meets the minimum 1 m, average 1 m (Table 4 row 1, for a height up to 10 m; more above it). Above 10 m the yards grow by 0.5 m per 3 m of height (Rule 26(6)); the building height is not stated.",
+     "missing_facts": [
+      "building_height_m",
+      "side_setback_1_avg_m"
+     ],
+     "notes": [
+      "Table 4 row 1: Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²."
+     ],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(4)",
+       "table": "4",
+       "pages": [
+        37,
+        38,
+        39
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      },
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(6)",
+       "table": null,
+       "pages": [
+        41
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "side_yard_2",
+     "parameter": "Side Setback 2",
+     "status": "needs_input",
+     "actual_value": null,
+     "required_value": 1.0,
+     "comparison": "min",
+     "unit": "m",
+     "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+     "detail": "The plan does not state this yard; it needs a minimum 1 m, average 1 m (Table 4 row 1, for a height up to 10 m; more above it).",
+     "missing_facts": [
+      "side_setback_2_m"
+     ],
+     "notes": [
+      "Table 4 row 1: Group A1 & A2 of any built-up area; Group F up to 200 m²; Group G1 (Pollution Control Board white category) under 200 m²; Group H up to 300 m²."
+     ],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(4)",
+       "table": "4",
+       "pages": [
+        37,
+        38,
+        39
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      },
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "26(6)",
+       "table": null,
+       "pages": [
+        41
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      }
+     ]
+    },
+    {
+     "id": "parking",
+     "parameter": "Car Parking Slots",
+     "status": "not_applicable",
+     "actual_value": null,
+     "required_value": null,
+     "comparison": "min",
+     "unit": "slots",
+     "rule_reference": "KPBR 2019 r.29(2), Table 9 (G.O.(P) No.54/2025/LSGD p.48)",
+     "detail": "1 dwelling unit(s) is not an apartment (Rule 2(1)(g)); Table 9 sets car parking only for apartments / flats.",
+     "missing_facts": [],
+     "notes": [],
+     "sources": [
+      {
+       "document": "Kerala Panchayat Building (Amendment) Rules, 2025",
+       "notification": "G.O.(P) No.54/2025/LSGD",
+       "rule": "29(2)",
+       "table": "9",
+       "pages": [
+        48
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+      },
+      {
+       "document": "Kerala Panchayat Building Rules, 2019",
+       "notification": "G.O.(P) No.78/2019/LSGD",
+       "rule": "2(1)(g)",
+       "table": null,
+       "pages": [
+        2
+       ],
+       "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+      }
+     ]
+    }
+   ],
+   "missing_facts": [
+    "ground_coverage_sqm",
+    "building_height_m",
+    "rear_setback_avg_m",
+    "side_setback_1_avg_m",
+    "side_setback_2_m"
+   ],
+   "not_checked": [
+    "Distance from the street boundary (Rule 23, Table 3)",
+    "Building height against street width (Rule 24)",
+    "Access width (Rule 28, Tables 7-8A)",
+    "Two-wheeler parking and loading / unloading space (Rule 29(5), 29(7))",
+    "Buildings with more than one occupancy, and groups of buildings on one plot",
+    "Special FSI for EWS/LIG housing (Rule 27(2)(ii)) and commercial, TOD or CBD zones (Rule 27(2)(viii))",
+    "Master plan, town planning scheme and security-zone restrictions"
+   ],
+   "rules_version": "KPBR 2019 as amended to 2025-10-29",
+   "coverage_percent": null,
+   "max_coverage_percent": null,
+   "fsi_actual": 0.24,
+   "fsi_basis": "built_up_area",
+   "base_fsi": null,
+   "max_fsi_permitted": null,
+   "parking_required": null,
+   "parking_slots_provided": null,
+   "concessions_eligible": [
+    "Low-risk building (KPBR 2019 r.2(1)(bna)): Group A1 under 300 m², up to 2 storeys (excluding basement), single occupancy; the self-certified permit route is open"
+   ],
+   "applied_concessions": [],
+   "rule_citations": [
+    "KPBR 2019 r.27(2), Table 6 (G.O.(P) No.54/2025/LSGD p.43-44)",
+    "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+    "KPBR 2019 r.29(2), Table 9 (G.O.(P) No.54/2025/LSGD p.48)"
+   ]
+  },
+  "remediations": [
+   {
+    "parameter": "Front Setback",
+    "deficit_summary": "Short by 0.8 m (provided 1.0m, required 1.8m)",
+    "action": "Move the building back from this boundary by at least 0.8 m so the yard meets Table 4 (Rule 26).",
+    "target_value": "Minimum 1.8 m clear setback"
+   }
+  ],
+  "verification": {
+   "status": "skipped",
+   "reason": "verifier_disabled"
+  }
+ },
+ "fee_estimate": {
+  "currency": "INR",
+  "built_up_area_sqm": 95.0,
+  "scenarios": [
+   {
+    "id": "grama_panchayat",
+    "label": "Grama Panchayat, exemption does not apply",
+    "exempt": false,
+    "application_fee": 150,
+    "application_slab": "up to 100 m²",
+    "permit_rate_per_sqm": 25,
+    "permit_slab": "above 80 up to 150 m²",
+    "permit_fee": 2375.0,
+    "total": 2525.0
+   },
+   {
+    "id": "exempt",
+    "label": "Category II panchayat, single or dual family house up to 100 m² and 2 storeys",
+    "exempt": true,
+    "application_fee": 0,
+    "application_slab": null,
+    "permit_rate_per_sqm": 0,
+    "permit_slab": null,
+    "permit_fee": 0,
+    "total": 0
+   }
+  ],
+  "total_min": 0,
+  "total_max": 2525.0,
+  "missing_facts": [
+   "panchayat_category"
+  ],
+  "assumptions": [
+   {
+    "text": "The built-up area includes accessory buildings (car shed, toilet, watchman's cabin)",
+    "citation": "KPBR 2019 Schedule II, note 1 (G.O.(P) No.54/2025/LSGD p.96)"
+   },
+   {
+    "text": "The estimate is for one building; each building on the plot has its own slab",
+    "citation": "KPBR 2019 Schedule II, note 3 (G.O.(P) No.54/2025/LSGD p.96)"
+   },
+   {
+    "text": "The whole built-up area is new; for an extension only the added area is charged, at the slab of the total",
+    "citation": "KPBR 2019 Schedule II, note 4 (G.O.(P) No.54/2025/LSGD p.96)"
+   },
+   {
+    "text": "The building has one occupancy; with several, the fee is the sum for each",
+    "citation": "KPBR 2019 Schedule II, note 5 (G.O.(P) No.54/2025/LSGD p.96)"
+   }
+  ],
+  "not_included": [
+   "Additional fee for a floor space index above the base limit (see the FSI check)",
+   "Layout approval, plot subdivision, wells, compound walls and other separate items",
+   "Regularisation, renewal and any tax, cess or charge under another law"
+  ],
+  "sources": [
+   {
+    "citation": "KPBR 2019 Schedule I (G.O.(P) No.54/2025/LSGD p.94)",
+    "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+   },
+   {
+    "citation": "KPBR 2019 Schedule II (G.O.(P) No.54/2025/LSGD p.95)",
+    "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+   },
+   {
+    "citation": "KPBR 2019 Schedule II, note 6 (G.O.(P) No.54/2025/LSGD p.96)",
+    "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+   }
+  ],
+  "rules_version": "KPBR 2019 as amended to 2025-10-29",
+  "not_applied": []
+ },
+ "submission": {
+  "route": {
+   "id": "self_certified",
+   "label": "Self-certified permit",
+   "basis": "low_risk",
+   "conditions": [
+    "the building has a single occupancy",
+    "no excavation is deeper than 1.5 m"
+   ],
+   "sources": [
+    {
+     "citation": "KPBR 2019 r.2(1)(bna) (G.O.(P) No.54/2025/LSGD p.6)",
+     "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+    },
+    {
+     "citation": "KPBR 2019 r.19A(5) (G.O.(Ms.) No.120/2021/LSGD p.5)",
+     "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+    },
+    {
+     "citation": "KPBR 2019 r.19A(1) (G.O.(P) No.54/2025/LSGD p.25)",
+     "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+    }
+   ]
+  },
+  "documents": [
+   {
+    "id": "ownership",
+    "label": "Proof of ownership: title deed, or a registered lease valid for at least 10 years or until the building stops operating, whichever is longer",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     },
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.54/2025/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "land_tax",
+    "label": "Land tax receipt from the village office",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "possession",
+    "label": "Possession certificate from the village office",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "plans",
+    "label": "Plans, drawings and statements signed by the registered professional who prepared them",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "professional_registration",
+    "label": "Copy of the registration of that professional",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "application_fee",
+    "label": "Application fee ready to pay (see the fee estimate)",
+    "only_if": null,
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "court_cases",
+    "label": "Details of court cases about the land",
+    "only_if": "there are any",
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "joint_venture",
+    "label": "Agreement between the land owner and the developer",
+    "only_if": "it is a joint venture",
+    "missing_facts": [],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(1) (G.O.(P) No.78/2019/LSGD p.14)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20191108_24872.pdf"
+     }
+    ],
+    "confirmed": false
+   },
+   {
+    "id": "fire_noc_if_high",
+    "label": "No-objection certificate from the Department of Fire and Rescue Services",
+    "only_if": "the building is higher than 15 m",
+    "missing_facts": [
+     "building_height_m"
+    ],
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 12 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ],
+    "confirmed": false
+   }
+  ],
+  "clearances": [
+   {
+    "id": "defence",
+    "when": "Near a defence establishment, as its notifications set out",
+    "authority": "The defence establishment",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 1 (G.O.(P) No.54/2025/LSGD p.15)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "railway",
+    "when": "Building within 30 m of a railway track boundary",
+    "authority": "Railway authority",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 2 (G.O.(P) No.54/2025/LSGD p.15)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "heritage",
+    "when": "In an area of declared heritage value",
+    "authority": "Art and Heritage Commission",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 3 (G.O.(P) No.54/2025/LSGD p.15)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "security_zone",
+    "when": "Within a security zone",
+    "authority": "District Collector",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 4 (G.O.(P) No.54/2025/LSGD p.15)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "religious",
+    "when": "For religious purposes or worship",
+    "authority": "Panchayat",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 5 (G.O.(P) No.54/2025/LSGD p.15-16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "fuel",
+    "when": "A fuel filling station",
+    "authority": "District Collector",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 6 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "crematorium",
+    "when": "A crematorium, burial ground or cemetery",
+    "authority": "District Collector",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 7 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "coastal",
+    "when": "In a coastal regulation zone",
+    "authority": "Kerala Coastal Zone Management Authority",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 8 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "environment",
+    "when": "An activity that needs environmental clearance (S.O. 1533(E), 2006)",
+    "authority": "SEIAA or the Ministry of Environment and Forests",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 9 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "pollution",
+    "when": "Covered by Pollution Control Board statutes",
+    "authority": "Kerala State Pollution Control Board",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 10 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "terminal",
+    "when": "A bus stand, mobility hub or other traffic terminal",
+    "authority": "Chief Town Planner",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 11 (G.O.(P) No.54/2025/LSGD p.16)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "airport",
+    "when": "Within 20 km of an airport reference point, in its colour coded zoning map, or higher than 150 m elevation",
+    "authority": "Airport Authority of India",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 14 (G.O.(P) No.54/2025/LSGD p.17)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "electrical",
+    "when": "A single storey building below an electrical line without the required clearance, or a transformer",
+    "authority": "Chief Electrical Inspector",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 15 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "monument",
+    "when": "Within 300 m of a monument or area protected by the Archaeological Survey of India",
+    "authority": "Archaeological Survey of India",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 16 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "state_archaeology",
+    "when": "Covered by State Archaeology Department statutes",
+    "authority": "Kerala State Archaeology Department",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 17 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "town_planner",
+    "when": "An occupancy listed in Table 11",
+    "authority": "District or Chief Town Planner, if required",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 18 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "town_planning_scheme",
+    "when": "In the area of a town planning scheme",
+    "authority": "District or Chief Town Planner, if required",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 19 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "highway",
+    "when": "Covered by National Highway Authority statutes",
+    "authority": "National Highway Authority",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 20 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "energy",
+    "when": "Covered by the Kerala energy conservation building code",
+    "authority": "A building energy efficiency expert or certified energy auditor",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 21 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   },
+   {
+    "id": "other",
+    "when": "Any other department's permission that the work needs",
+    "authority": "The department concerned",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.5(4), Table A, item 22 (G.O.(P) No.54/2025/LSGD p.18)",
+      "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+     }
+    ]
+   }
+  ],
+  "site_verification": {
+   "text": "If the ownership papers, site plan and drawings are verified electronically and accepted, a site visit is not mandatory before the permit; the site is then verified at the plinth level inspection.",
+   "sources": [
+    {
+     "citation": "KPBR 2019 r.9(2) (G.O.(P) No.54/2025/LSGD p.20)",
+     "url": "https://lsgd.kerala.gov.in/wp-content/uploads/lsgd_orders_pdf/gz20251029_39868.pdf"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "route": "self_certified",
+    "text": "Apply with the application fee, the permit fee, the self-certification in Appendix A1A and the self-certified permit in Appendix O",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19A(1) (G.O.(Ms.) No.120/2021/LSGD p.4)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "self_certified",
+    "text": "The Secretary acknowledges a complete application within five working days",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19A(2) (G.O.(Ms.) No.120/2021/LSGD p.5)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "self_certified",
+    "text": "At plinth level, the licensee inspects and sends the report in Appendix P to the Secretary",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19D (G.O.(Ms.) No.120/2021/LSGD p.6)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "permit",
+    "text": "At plinth level, the owner tells the Secretary in Appendix P, through the registered professional",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19E(1) (G.O.(Ms.) No.120/2021/LSGD p.7)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "any",
+    "text": "Send with it: plans showing the plinth as built against plot dimensions, area and setbacks, signed by the owner and the professional",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19D, 19E (G.O.(Ms.) No.120/2021/LSGD p.6-7)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "any",
+    "text": "Send with it: signed, dated photographs of the work up to plinth level",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19D, 19E (G.O.(Ms.) No.120/2021/LSGD p.6-7)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "permit",
+    "text": "Do not build above plinth level until the plinth inspection report is submitted",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19E(2) (G.O.(Ms.) No.120/2021/LSGD p.7)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   },
+   {
+    "route": "any",
+    "text": "If the Secretary does not reply within seven days, the plinth inspection counts as completed without deviation",
+    "sources": [
+     {
+      "citation": "KPBR 2019 r.19F (G.O.(Ms.) No.120/2021/LSGD p.7)",
+      "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf"
+     }
+    ]
+   }
+  ],
+  "gap": null,
+  "rules_version": "KPBR 2019 as amended to 2025-10-29",
+  "not_applied": [],
+  "unconfirmed": 9
+ },
+ "acknowledged_open_queries": false,
+ "acknowledged_unconfirmed_items": false,
+ "documents": [],
+ "queries": [
+  {
+   "id": 1,
+   "check_id": "coverage",
+   "kind": "needs_input",
+   "parameter": "Ground Coverage",
+   "rule_reference": "KPBR 2019 r.27(2), Table 6 (G.O.(P) No.54/2025/LSGD p.43-44)",
+   "message": "The covered area (the largest area the building covers at any storey) is not stated.",
+   "missing_facts": [
+    "ground_coverage_sqm"
+   ],
+   "status": "open",
+   "response": null,
+   "opened_in_run": 1,
+   "resolved_in_run": null
+  },
+  {
+   "id": 2,
+   "check_id": "front_yard",
+   "kind": "fail",
+   "parameter": "Front Setback",
+   "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+   "message": "The narrowest distance 1 m is below the minimum 1.8 m, average 3 m (Table 4 row 1, for a height up to 10 m; more above it).",
+   "missing_facts": [],
+   "status": "open",
+   "response": null,
+   "opened_in_run": 1,
+   "resolved_in_run": null
+  },
+  {
+   "id": 3,
+   "check_id": "rear_yard",
+   "kind": "needs_input",
+   "parameter": "Rear Setback",
+   "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+   "message": "Narrowest distance 2 m meets the minimum 1 m, average 1.5 m (Table 4 row 1, for a height up to 10 m; more above it). Above 10 m the yards grow by 0.5 m per 3 m of height (Rule 26(6)); the building height is not stated.",
+   "missing_facts": [
+    "building_height_m",
+    "rear_setback_avg_m"
+   ],
+   "status": "open",
+   "response": null,
+   "opened_in_run": 1,
+   "resolved_in_run": null
+  },
+  {
+   "id": 4,
+   "check_id": "side_yard_1",
+   "kind": "needs_input",
+   "parameter": "Side Setback 1",
+   "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+   "message": "Narrowest distance 1.5 m meets the minimum 1 m, average 1 m (Table 4 row 1, for a height up to 10 m; more above it). Above 10 m the yards grow by 0.5 m per 3 m of height (Rule 26(6)); the building height is not stated.",
+   "missing_facts": [
+    "building_height_m",
+    "side_setback_1_avg_m"
+   ],
+   "status": "open",
+   "response": null,
+   "opened_in_run": 1,
+   "resolved_in_run": null
+  },
+  {
+   "id": 5,
+   "check_id": "side_yard_2",
+   "kind": "needs_input",
+   "parameter": "Side Setback 2",
+   "rule_reference": "KPBR 2019 r.26(4), Table 4 (G.O.(P) No.54/2025/LSGD p.37-39)",
+   "message": "The plan does not state this yard; it needs a minimum 1 m, average 1 m (Table 4 row 1, for a height up to 10 m; more above it).",
+   "missing_facts": [
+    "side_setback_2_m"
+   ],
+   "status": "open",
+   "response": null,
+   "opened_in_run": 1,
+   "resolved_in_run": null
+  }
+ ],
+ "events": [
+  {
+   "id": 1,
+   "type": "created",
+   "detail": {
+    "title": "House at Chattam"
+   },
+   "created_at": "2026-12-22T06:14:03.673117"
+  },
+  {
+   "id": 2,
+   "type": "stage_changed",
+   "detail": {
+    "from": "start",
+    "to": "documents",
+    "acknowledged_open_queries": false,
+    "acknowledged_unconfirmed_items": false
+   },
+   "created_at": "2026-12-22T06:14:03.689527"
+  },
+  {
+   "id": 3,
+   "type": "stage_changed",
+   "detail": {
+    "from": "documents",
+    "to": "facts_review",
+    "acknowledged_open_queries": false,
+    "acknowledged_unconfirmed_items": false
+   },
+   "created_at": "2026-12-22T06:14:03.696004"
+  },
+  {
+   "id": 4,
+   "type": "stage_changed",
+   "detail": {
+    "from": "facts_review",
+    "to": "scrutiny",
+    "acknowledged_open_queries": false,
+    "acknowledged_unconfirmed_items": false
+   },
+   "created_at": "2026-12-22T06:14:03.701671"
+  },
+  {
+   "id": 5,
+   "type": "scrutiny_run",
+   "detail": {
+    "run": 1,
+    "status": "fail",
+    "opened": [
+     "coverage",
+     "front_yard",
+     "rear_yard",
+     "side_yard_1",
+     "side_yard_2"
+    ],
+    "reopened": [],
+    "resolved": [],
+    "unchanged": [],
+    "facts": {
+     "jurisdiction": "panchayat",
+     "occupancy": "A1",
+     "plot_area_sqm": 400.0,
+     "built_up_area_sqm": 95.0,
+     "front_setback_m": 1.0,
+     "rear_setback_m": 2.0,
+     "number_of_floors": 2,
+     "dwelling_units": 1
+    },
+    "changed_facts": [],
+    "report_id": 1,
+    "from_stage": "scrutiny"
+   },
+   "created_at": "2026-12-22T06:14:03.718729"
+  },
+  {
+   "id": 6,
+   "type": "facts_changed",
+   "detail": {
+    "facts": [
+     "side_setback_1_m"
+    ]
+   },
+   "created_at": "2026-12-22T06:14:03.727031"
+  },
+  {
+   "id": 7,
+   "type": "scrutiny_run",
+   "detail": {
+    "run": 2,
+    "status": "fail",
+    "opened": [],
+    "reopened": [],
+    "resolved": [],
+    "unchanged": [
+     "coverage",
+     "front_yard",
+     "rear_yard",
+     "side_yard_1",
+     "side_yard_2"
+    ],
+    "facts": {
+     "jurisdiction": "panchayat",
+     "occupancy": "A1",
+     "plot_area_sqm": 400.0,
+     "built_up_area_sqm": 95.0,
+     "front_setback_m": 1.0,
+     "rear_setback_m": 2.0,
+     "number_of_floors": 2,
+     "dwelling_units": 1,
+     "side_setback_1_m": 1.5
+    },
+    "changed_facts": [
+     {
+      "fact": "side_setback_1_m",
+      "from": null,
+      "to": 1.5
+     }
+    ],
+    "report_id": 2,
+    "from_stage": "queries"
+   },
+   "created_at": "2026-12-22T06:14:03.740165"
+  }
+ ]
+}

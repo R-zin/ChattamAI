@@ -31,6 +31,26 @@ def _ensure_report_verification_column() -> None:
         logger.debug("ALTER TABLE report ADD COLUMN verification skipped: %s", exc)
 
 
+def _ensure_application_checklist_columns() -> None:
+    """Additively ALTER an existing ``application`` table (migration 0006)."""
+    from sqlalchemy import inspect, text
+
+    cols = {c["name"] for c in inspect(engine).get_columns("application")}
+    false_literal = "FALSE" if engine.dialect.name == "postgresql" else "0"
+    with engine.begin() as conn:
+        if "confirmed_items" not in cols:
+            conn.execute(
+                text("ALTER TABLE application ADD COLUMN confirmed_items JSON")
+            )
+        if "acknowledged_unconfirmed_items" not in cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE application ADD COLUMN acknowledged_unconfirmed_items "
+                    f"BOOLEAN NOT NULL DEFAULT {false_literal}"
+                )
+            )
+
+
 def _ensure_user_totp_columns() -> None:
     """Additively ALTER an existing ``user`` table for the 2FA and OAuth columns.
 
@@ -118,6 +138,7 @@ def init_db() -> None:
         Base.metadata.create_all(bind=engine)
         _ensure_user_totp_columns()
         _ensure_report_verification_column()
+        _ensure_application_checklist_columns()
 
 
 def init_db_safe() -> bool:

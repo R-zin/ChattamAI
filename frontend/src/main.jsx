@@ -4,7 +4,8 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import './index.css'
 import AppShell from './components/AppShell.jsx'
 import { ToastHost } from './components/Toast.jsx'
-import Dashboard from './pages/Dashboard.jsx'
+import Applications from './pages/Applications.jsx'
+import ApplicationCase from './pages/ApplicationCase.jsx'
 import NewCheck from './pages/NewCheck.jsx'
 import Analysis from './pages/Analysis.jsx'
 import Results from './pages/Results.jsx'
@@ -14,7 +15,6 @@ import Reports from './pages/Reports.jsx'
 import Settings from './pages/Settings.jsx'
 import Login from './pages/Login.jsx'
 import Register from './pages/Register.jsx'
-import VisualWorkbench from './pages/VisualWorkbench.jsx'
 import { isAuthed } from './data.js'
 
 // Unauthenticated visits to any protected page redirect to /login; an expired
@@ -37,9 +37,9 @@ export default function App() {
             <RequireAuth>
               <AppShell>
                 <Routes>
-                  <Route path="/" element={<Dashboard />} />
+                  <Route path="/applications" element={<Applications />} />
+                  <Route path="/applications/:id" element={<ApplicationCase />} />
                   <Route path="/new-check" element={<NewCheck />} />
-                  <Route path="/workbench" element={<VisualWorkbench />} />
                   <Route path="/analysis" element={<Analysis />} />
                   <Route path="/results" element={<Results />} />
                   <Route path="/results/insufficient" element={<Insufficient />} />
@@ -47,7 +47,8 @@ export default function App() {
                   <Route path="/kbr" element={<Knowledge />} />
                   <Route path="/reports" element={<Reports />} />
                   <Route path="/settings" element={<Settings />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
+                  {/* Home, and pages that became stages of an application (/workbench) */}
+                  <Route path="*" element={<Navigate to="/applications" replace />} />
                 </Routes>
               </AppShell>
             </RequireAuth>

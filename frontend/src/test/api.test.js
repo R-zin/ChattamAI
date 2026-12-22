@@ -148,7 +148,7 @@ describe('no fallback data', () => {
     const data = await loadData()
     const detail = { message: 'The drawing does not state: occupancy.', missing_facts: ['occupancy'], extracted: {} }
     fetchMock.mockReturnValue(json({ detail }, 422))
-    const err = await data.checkPdfV2(new File(['%PDF'], 'plan.pdf')).catch((e) => e)
+    const err = await data.uploadApplicationDocument(1, 'plan_drawing', new File(['%PDF'], 'plan.pdf')).catch((e) => e)
     expect(err.message).toBe('The drawing does not state: occupancy.')
     expect(err.status).toBe(422)
     expect(err.detail.missing_facts).toEqual(['occupancy'])
@@ -184,11 +184,30 @@ describe('no fallback data', () => {
     ])
   })
 
-  it('checkPdfV2 surfaces a failed audit', async () => {
+  it('uploadApplicationDocument surfaces a failed upload', async () => {
     const data = await loadData()
     fetchMock.mockReturnValue(json({ detail: 'Embeddings are not configured.' }, 503))
     const file = new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })
-    await expect(data.checkPdfV2(file)).rejects.toThrow('Embeddings are not configured.')
+    await expect(data.uploadApplicationDocument(1, 'plan_drawing', file)).rejects.toThrow('Embeddings are not configured.')
+  })
+
+  it('saveApplicationFacts clears what is not stated instead of sending null', async () => {
+    const data = await loadData()
+    fetchMock.mockReturnValue(json({ application_id: 4 }))
+    await data.saveApplicationFacts(4, { plot_area_sqm: 250, building_height_m: null, parking_slots_provided: 0 })
+    const [url, opts] = fetchMock.mock.calls[0]
+    expect([url, opts.method]).toEqual(['/api/v2/applications/4/facts', 'PATCH'])
+    expect(JSON.parse(opts.body)).toEqual({
+      facts: { plot_area_sqm: 250, parking_slots_provided: 0 },
+      clear: ['building_height_m'],
+    })
+  })
+
+  it('formatTime reads backend times as UTC', async () => {
+    const data = await loadData()
+    expect(data.formatTime('2026-12-22T09:00:00')).toBe(data.formatTime('2026-12-22T09:00:00Z'))
+    expect(data.formatTime(null)).toBe('—')
+    expect(data.formatTime('nonsense')).toBe('—')
   })
 
   it('analyzePlan posts plan text to /api/check', async () => {

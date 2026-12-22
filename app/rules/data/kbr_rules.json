@@ -28,7 +28,7 @@
           "sro": "S.R.O. No.482/2021",
           "date": "2021-06-28",
           "url": "https://buildingpermit.lsgkerala.gov.in/Content/Rules/2023SCP.pdf",
-          "effect_here": "None: self-certified permits (Rules 19A-19F); the tables below are unchanged."
+          "effect_here": "Self-certified permits and plinth level inspection (Rules 19A-19F)."
         },
         "kpbr_2023": {
           "title": "Kerala Panchayat Building (Amendment) Rules, 2023",
@@ -237,6 +237,94 @@
           {"occupancy": "G1", "built_up_lt": 200, "subtypes": ["pcb_white_category"], "condition": "in the Pollution Control Board white category, without nuisance and not dangerous"}
         ],
         "single_occupancy_only": true
+      },
+      "fees": {
+        "application": {
+          "source": {"doc": "kpbr_2025", "rule": "Schedule I", "pages": [94], "quote": "The overall built-up area of all the buildings in a plot, (including existing, proposed, and area for regularisation) shall be considered for deciding the slab for the application fee"},
+          "slabs_le": [100, 300],
+          "rows": [
+            {"body": "grama_panchayat", "label": "Grama Panchayat", "amounts": [150, 500, 2000]}
+          ]
+        },
+        "permit": {
+          "source": {"doc": "kpbr_2025", "rule": "Schedule II", "pages": [95], "quote": "PERMIT FEE - PUCCA BUILDINGS"},
+          "slabs_le": [80, 150, 300],
+          "rows": [
+            {"occupancies": ["A1"], "rates": {"grama_panchayat": [3.5, 25, 50, 100]}},
+            {"occupancies": ["G1", "G2", "G3"], "rates": {"grama_panchayat": [10, 30, 50, 100]}},
+            {"occupancies": ["F", "J"], "rates": {"grama_panchayat": [10, 40, 70, 120]}},
+            {"occupancies": ["A2", "B", "C", "D", "E", "H", "I"], "rates": {"grama_panchayat": [10, 30, 60, 90]}},
+            {"occupancies": ["D1"], "rates": {"grama_panchayat": [5, 20, 35, 50]}}
+          ]
+        },
+        "exemption": {
+          "occupancy": "A1", "max_dwelling_units": 2, "panchayat_category": "II", "built_up_le": 100, "max_storeys": 2,
+          "source": {"doc": "kpbr_2025", "rule": "Schedule II, note 6", "pages": [96], "quote": "For single/ dual family residential buildings in Category-II Village Panchayats under Group A1 – Residential occupancy with total built-up area (including existing and proposed within the plot) up to 100 sq. metres and number of storeys limited to two, there shall be no permit fee and application fee applicable."}
+        },
+        "notes": [
+          {"id": "accessory_area", "text": "The built-up area includes accessory buildings (car shed, toilet, watchman's cabin)", "source": {"doc": "kpbr_2025", "rule": "Schedule II, note 1", "pages": [96], "quote": "Area of accessory building(s) such as car shed, toilet, cabin for watch and ward etc. shall be added to main building for calculating total permit fee."}},
+          {"id": "separate_buildings", "text": "The estimate is for one building; each building on the plot has its own slab", "source": {"doc": "kpbr_2025", "rule": "Schedule II, note 3", "pages": [96], "quote": "In case there is more than one building in the same plot, each of them should be treated as separate and the fee slab shall be determined by considering the area and occupancy of each building separately."}},
+          {"id": "extension", "text": "The whole built-up area is new; for an extension only the added area is charged, at the slab of the total", "source": {"doc": "kpbr_2025", "rule": "Schedule II, note 4", "pages": [96], "quote": "considered for deciding the slab for the permit fee and the fee shall be calculated for the extended/ added area."}},
+          {"id": "multiple_occupancy", "text": "The building has one occupancy; with several, the fee is the sum for each", "source": {"doc": "kpbr_2025", "rule": "Schedule II, note 5", "pages": [96], "quote": "In the case of multiple occupancies within a building, the fee slab shall be determined by considering the total area of the building"}}
+        ]
+      },
+      "submission": {
+        "documents": [
+          {"id": "ownership", "label": "Proof of ownership: title deed, or a registered lease valid for at least 10 years or until the building stops operating, whichever is longer", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "documents to prove the ownership of the land concerned such as title deed proving the ownership of the applicant"}, {"doc": "kpbr_2025", "rule": "5(1)", "pages": [14], "quote": "or the registered lease agreement with validity of minimum 10 years or until the operation of the building ceases, whichever is higher"}]},
+          {"id": "land_tax", "label": "Land tax receipt from the village office", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "land tax receipt issued by the village office"}]},
+          {"id": "possession", "label": "Possession certificate from the village office", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "the possession certificate issued by the village office"}]},
+          {"id": "plans", "label": "Plans, drawings and statements signed by the registered professional who prepared them", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "who has prepared and signed the plans, drawings and statements"}]},
+          {"id": "professional_registration", "label": "Copy of the registration of that professional", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "a copy of certificate of registration of the Institution, Architect, Building Designer, Engineer, Town Planner or Supervisor"}]},
+          {"id": "application_fee", "label": "Application fee ready to pay (see the fee estimate)", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "payment of application fee as specified in Schedule I"}]},
+          {"id": "court_cases", "label": "Details of court cases about the land", "only_if": "there are any", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "The applicant shall submit the details of Court cases, if any, pertaining to the land."}]},
+          {"id": "joint_venture", "label": "Agreement between the land owner and the developer", "only_if": "it is a joint venture", "sources": [{"doc": "kpbr_2019", "rule": "5(1)", "pages": [14], "quote": "In case of a Joint Venture development, the agreement between the land owner and the developer shall also be produced."}]}
+        ],
+        "fire": {
+          "listed_occupancies": ["A1", "A2", "B", "C", "E", "F", "G1", "G2", "H"], "always_occupancies": ["D", "I", "J"],
+          "noc_area_gt": 1000, "noc_height_gt": 15, "declaration_area_gt": 300, "declaration_area_lt": 1000,
+          "noc_source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 12", "pages": [16], "quote": "A1,A2,B,C,E,F,G1, G2 and H occupancy exceeding 1000 square metres of built-up area or exceeding 15 m of height"},
+          "always_source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 12", "pages": [16], "quote": "Any proposed building under Group D, I and J occupancy irrespective of the number of storeys."},
+          "declaration_source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 13", "pages": [17], "quote": "Any proposed building under Group A1, A2, B, C, E, F, G1, G2 and H occupancy exceeding 300 sqm and below 1000 sqm of built-up area, as also in the case of buildings not exceeding 15 m height. A self-declaration in the form in Appendix- L from the applicant"}
+        },
+        "clearances": [
+          {"id": "defence", "when": "Near a defence establishment, as its notifications set out", "authority": "The defence establishment", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 1", "pages": [15], "quote": "Officer in charge of the Defence establishment"}},
+          {"id": "railway", "when": "Building within 30 m of a railway track boundary", "authority": "Railway authority", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 2", "pages": [15], "quote": "Proposed buildings within 30 m from Railway track boundary"}},
+          {"id": "heritage", "when": "In an area of declared heritage value", "authority": "Art and Heritage Commission", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 3", "pages": [15], "quote": "Proposed site/buildings in areas declared, identified or advised by the Art and Heritage Commission as possessing heritage value."}},
+          {"id": "security_zone", "when": "Within a security zone", "authority": "District Collector", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 4", "pages": [15], "quote": "Proposed buildings within any Security Zone"}},
+          {"id": "religious", "when": "For religious purposes or worship", "authority": "Panchayat", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 5", "pages": [15, 16], "quote": "Proposed buildings/places for religious"}},
+          {"id": "fuel", "when": "A fuel filling station", "authority": "District Collector", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 6", "pages": [16], "quote": "Proposed fuel filling stations"}},
+          {"id": "crematorium", "when": "A crematorium, burial ground or cemetery", "authority": "District Collector", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 7", "pages": [16], "quote": "Proposed crematoria or burning and burial grounds including cemetery and vaults"}},
+          {"id": "coastal", "when": "In a coastal regulation zone", "authority": "Kerala Coastal Zone Management Authority", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 8", "pages": [16], "quote": "in any area notified by the Government of India as a coastal regulation zone"}},
+          {"id": "environment", "when": "An activity that needs environmental clearance (S.O. 1533(E), 2006)", "authority": "SEIAA or the Ministry of Environment and Forests", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 9", "pages": [16], "quote": "Any activity as specified in the schedule to the Notification No. S.O. 1533(E) dated the 14th September, 2006"}},
+          {"id": "pollution", "when": "Covered by Pollution Control Board statutes", "authority": "Kerala State Pollution Control Board", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 10", "pages": [16], "quote": "As per prevailing statutes of the Kerala State Pollution Control Board."}},
+          {"id": "terminal", "when": "A bus stand, mobility hub or other traffic terminal", "authority": "Chief Town Planner", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 11", "pages": [16], "quote": "Proposed traffic terminal stations like mobility hubs, bus stands or inter-state bus terminals"}},
+          {"id": "airport", "when": "Within 20 km of an airport reference point, in its colour coded zoning map, or higher than 150 m elevation", "authority": "Airport Authority of India", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 14", "pages": [17], "quote": "Proposed buildings within 20km vicinity from Airport Reference Point (ARP) and/or as per the colour coded zoning map approved for each airport"}},
+          {"id": "electrical", "when": "A single storey building below an electrical line without the required clearance, or a transformer", "authority": "Chief Electrical Inspector", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 15", "pages": [18], "quote": "Proposed single storeyed buildings below the Electrical line and if clearance not available as per rule 22 (5) Table 2"}},
+          {"id": "monument", "when": "Within 300 m of a monument or area protected by the Archaeological Survey of India", "authority": "Archaeological Survey of India", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 16", "pages": [18], "quote": "Any activity within 300 metre distance from any protected monument/area notified by the Archaeological Survey of India"}},
+          {"id": "state_archaeology", "when": "Covered by State Archaeology Department statutes", "authority": "Kerala State Archaeology Department", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 17", "pages": [18], "quote": "As per prevailing statutes of Kerala State Archaeology Department"}},
+          {"id": "town_planner", "when": "An occupancy listed in Table 11", "authority": "District or Chief Town Planner, if required", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 18", "pages": [18], "quote": "Buildings of various occupancies as mentioned in Table 11 of these rules"}},
+          {"id": "town_planning_scheme", "when": "In the area of a town planning scheme", "authority": "District or Chief Town Planner, if required", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 19", "pages": [18], "quote": "building forms part of any Town Planning Scheme for the area"}},
+          {"id": "highway", "when": "Covered by National Highway Authority statutes", "authority": "National Highway Authority", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 20", "pages": [18], "quote": "As per prevailing statutes of National Highway Authority"}},
+          {"id": "energy", "when": "Covered by the Kerala energy conservation building code", "authority": "A building energy efficiency expert or certified energy auditor", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 21", "pages": [18], "quote": "As per prevailing statutes of the Kerala Energy Conservation and Sustainable Building Code Rules"}},
+          {"id": "other", "when": "Any other department's permission that the work needs", "authority": "The department concerned", "source": {"doc": "kpbr_2025", "rule": "5(4), Table A, item 22", "pages": [18], "quote": "Required permission/No Objection Certificate"}}
+        ]
+      },
+      "inspection": {
+        "medium_risk": {"occupancy": "G1", "built_up_le": 200, "condition": "in the Pollution Control Board green category", "source": {"doc": "kpbr_2025", "rule": "2(1)(boa)", "pages": [7], "quote": "‘medium risk industrial buildings’ include buildings in G1 category with built up area not more than 200 sq.m., which are included in green category of the prevailing statutes of the Kerala State Pollution Control Board."}},
+        "site_verification": {"source": {"doc": "kpbr_2025", "rule": "9(2)", "pages": [20], "quote": "physical site verification by the Secretary or the officer duly authorised by the Secretary is not mandatory before issuing the permit and shall be conducted during the plinth level inspection."}},
+        "self_certified_scope": {"source": {"doc": "kpbr_2025", "rule": "19A(1)", "pages": [25], "quote": "after the words “low risk buildings”, the words “and medium risk industrial buildings” shall be inserted"}},
+        "max_excavation_m": 1.5,
+        "excavation": {"source": {"doc": "kpbr_2021", "rule": "19A(5)", "pages": [5], "quote": "Constructions which involve excavations to a depth of more than 1.5 metres are not eligible for acknowledgment receipt."}},
+        "steps": [
+          {"route": "self_certified", "text": "Apply with the application fee, the permit fee, the self-certification in Appendix A1A and the self-certified permit in Appendix O", "source": {"doc": "kpbr_2021", "rule": "19A(1)", "pages": [4], "quote": "application shall be submitted to the Secretary with the application fee and permit fee, along with Self certification in Appendix A1A, self certified building permit in Appendix O"}},
+          {"route": "self_certified", "text": "The Secretary acknowledges a complete application within five working days", "source": {"doc": "kpbr_2021", "rule": "19A(2)", "pages": [5], "quote": "complete in all respects the Secretary shall within five working days issue"}},
+          {"route": "self_certified", "text": "At plinth level, the licensee inspects and sends the report in Appendix P to the Secretary", "source": {"doc": "kpbr_2021", "rule": "19D", "pages": [6], "quote": "licensee shall conduct plinth level inspection and shall submit the Inspection Report, in Appendix P to the Secretary."}},
+          {"route": "permit", "text": "At plinth level, the owner tells the Secretary in Appendix P, through the registered professional", "source": {"doc": "kpbr_2021", "rule": "19E(1)", "pages": [7], "quote": "shall submit an intimation of such completion in Appendix P to the Secretary"}},
+          {"route": "any", "text": "Send with it: plans showing the plinth as built against plot dimensions, area and setbacks, signed by the owner and the professional", "source": {"doc": "kpbr_2021", "rule": "19D, 19E", "pages": [6, 7], "quote": "Building plans indicating the plinth constructed at site in relation to the plot dimensions, area and setbacks, duly signed by the owner and"}},
+          {"route": "any", "text": "Send with it: signed, dated photographs of the work up to plinth level", "source": {"doc": "kpbr_2021", "rule": "19D, 19E", "pages": [6, 7], "quote": "with date showing construction up to plinth level at site."}},
+          {"route": "permit", "text": "Do not build above plinth level until the plinth inspection report is submitted", "source": {"doc": "kpbr_2021", "rule": "19E(2)", "pages": [7], "quote": "No further construction shall be continued without the submission of plinth level inspection report."}},
+          {"route": "any", "text": "If the Secretary does not reply within seven days, the plinth inspection counts as completed without deviation", "source": {"doc": "kpbr_2021", "rule": "19F", "pages": [7], "quote": "receives no communication from the Secretary within 7 days of such intimation, plinth level inspection shall be deemed to have been completed without any deviation having been noticed."}}
+        ]
       }
     },
     "kmbr": {
@@ -472,6 +560,81 @@
           {"occupancy": "G1", "built_up_lt": 200, "subtypes": ["pcb_white_category"], "condition": "in the Pollution Control Board white category, without nuisance and not dangerous"}
         ],
         "single_occupancy_only": true
+      },
+      "fees": {
+        "application": {
+          "source": {"doc": "kmbr_2025", "rule": "Schedule I", "pages": [89], "quote": "The overall built-up area of all the buildings in a plot, (including existing, proposed, and area for regularisation) shall be considered for deciding the slab for the application fee"},
+          "slabs_le": [100, 300],
+          "rows": [
+            {"body": "municipal_corporation", "label": "Municipal Corporation", "amounts": [150, 500, 4000]},
+            {"body": "municipal_council", "label": "Municipal Council", "amounts": [150, 500, 3000]}
+          ]
+        },
+        "permit": {
+          "source": {"doc": "kmbr_2025", "rule": "Schedule II", "pages": [90], "quote": "PERMIT FEE - PUCCA BUILDINGS"},
+          "slabs_le": [80, 150, 300],
+          "rows": [
+            {"occupancies": ["A1"], "rates": {"municipal_corporation": [5, 20, 70, 150], "municipal_council": [3.5, 17.5, 60, 150]}},
+            {"occupancies": ["G1", "G2", "G3"], "rates": {"municipal_corporation": [15, 50, 70, 120], "municipal_council": [10, 40, 60, 100]}},
+            {"occupancies": ["F", "J"], "rates": {"municipal_corporation": [15, 60, 100, 150], "municipal_council": [10, 50, 80, 150]}},
+            {"occupancies": ["A2", "B", "C", "D", "E", "H", "I"], "rates": {"municipal_corporation": [15, 50, 80, 120], "municipal_council": [10, 40, 70, 100]}},
+            {"occupancies": ["D1"], "rates": {"municipal_corporation": [7.5, 25, 40, 60], "municipal_council": [5, 20, 35, 50]}}
+          ]
+        },
+        "notes": [
+          {"id": "accessory_area", "text": "The built-up area includes accessory buildings (car shed, toilet, watchman's cabin)", "source": {"doc": "kmbr_2025", "rule": "Schedule II, note 1", "pages": [91], "quote": "Area of accessory building(s) such as car shed, toilet, cabin for watch and ward etc. shall be added to main building for calculating total permit fee."}},
+          {"id": "separate_buildings", "text": "The estimate is for one building; each building on the plot has its own slab", "source": {"doc": "kmbr_2025", "rule": "Schedule II, note 3", "pages": [91], "quote": "In case there is more than one building in the same plot, each of them should be treated as separate and the fee slab shall be determined by considering the area and occupancy of each building separately."}},
+          {"id": "extension", "text": "The whole built-up area is new; for an extension only the added area is charged, at the slab of the total", "source": {"doc": "kmbr_2025", "rule": "Schedule II, note 4", "pages": [91], "quote": "considered for deciding the slab for the permit fee and the fee shall be calculated for the extended/ added area."}},
+          {"id": "multiple_occupancy", "text": "The building has one occupancy; with several, the fee is the sum for each", "source": {"doc": "kmbr_2025", "rule": "Schedule II, note 5", "pages": [91], "quote": "In the case of multiple occupancies within a building, the fee slab shall be determined by considering the total area of the building"}}
+        ]
+      },
+      "submission": {
+        "documents": [
+          {"id": "ownership", "label": "Proof of ownership: title deed, or a registered lease valid for at least 10 years or until the building stops operating, whichever is longer", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "documents to prove the ownership of the land concerned such as title deed proving the ownership of the applicant"}, {"doc": "kmbr_2025", "rule": "5(1)", "pages": [13], "quote": "or the registered lease agreement with validity of minimum 10 years or until the operation of the building ceases, whichever is higher"}]},
+          {"id": "land_tax", "label": "Land tax receipt from the village office", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "land tax receipt issued by the village office"}]},
+          {"id": "possession", "label": "Possession certificate from the village office", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "the possession certificate issued by the village office"}]},
+          {"id": "plans", "label": "Plans, drawings and statements signed by the registered professional who prepared them", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "who has prepared and signed the plans, drawings and statements"}]},
+          {"id": "professional_registration", "label": "Copy of the registration of that professional", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "a copy of certificate of registration of the Institution, Architect, Building Designer, Engineer, Town Planner or Supervisor"}]},
+          {"id": "application_fee", "label": "Application fee ready to pay (see the fee estimate)", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "payment of application fee as specified in Schedule I"}]},
+          {"id": "court_cases", "label": "Details of court cases about the land", "only_if": "there are any", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "The applicant shall submit the details of Court cases, if any, pertaining to the land."}]},
+          {"id": "joint_venture", "label": "Agreement between the land owner and the developer", "only_if": "it is a joint venture", "sources": [{"doc": "kmbr_2019", "rule": "5(1)", "pages": [14], "quote": "In case of a Joint Venture development, the agreement between the land owner and the developer shall also be produced."}]}
+        ],
+        "fire": {
+          "listed_occupancies": ["A1", "A2", "B", "C", "E", "F", "G1", "G2", "H"], "always_occupancies": ["D", "I", "J"],
+          "noc_area_gt": 1000, "noc_height_gt": 15, "declaration_area_gt": 300, "declaration_area_lt": 1000,
+          "noc_source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 12", "pages": [15], "quote": "A1,A2,B,C,E,F,G1, G2 and H occupancy exceeding 1000 square metres of built-up area or exceeding 15 m of height"},
+          "always_source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 12", "pages": [15], "quote": "Any proposed building under Group D, I and J occupancy irrespective of the number of storeys."},
+          "declaration_source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 13", "pages": [16], "quote": "Any proposed building under Group A1, A2, B, C, E, F, G1, G2 and H occupancy exceeding 300 sqm and below 1000 sqm of built-up area, as also in the case of buildings not exceeding 15 m height. A self-declaration in the form in Appendix- L from the applicant"}
+        },
+        "clearances": [
+          {"id": "defence", "when": "Near a defence establishment, as its notifications set out", "authority": "The defence establishment", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 1", "pages": [14], "quote": "Officer in charge of the Defence establishment"}},
+          {"id": "railway", "when": "Building within 30 m of a railway track boundary", "authority": "Railway authority", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 2", "pages": [14], "quote": "Proposed buildings within 30 m from Railway track boundary"}},
+          {"id": "heritage", "when": "In an area of declared heritage value", "authority": "Art and Heritage Commission", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 3", "pages": [14], "quote": "Proposed site/buildings in areas declared, identified or advised by the Art and Heritage Commission as possessing heritage value."}},
+          {"id": "security_zone", "when": "Within a security zone", "authority": "District Collector", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 4", "pages": [14], "quote": "Proposed buildings within any Security Zone"}},
+          {"id": "religious", "when": "For religious purposes or worship", "authority": "Municipality", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 5", "pages": [15], "quote": "Proposed buildings/places for religious"}},
+          {"id": "fuel", "when": "A fuel filling station", "authority": "District Collector", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 6", "pages": [15], "quote": "Proposed fuel filling stations"}},
+          {"id": "crematorium", "when": "A crematorium, burial ground or cemetery", "authority": "District Collector", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 7", "pages": [15], "quote": "Proposed crematoria or burning and burial grounds including cemetery and vaults"}},
+          {"id": "coastal", "when": "In a coastal regulation zone", "authority": "Kerala Coastal Zone Management Authority", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 8", "pages": [15], "quote": "in any area notified by the Government of India as a coastal regulation zone"}},
+          {"id": "environment", "when": "An activity that needs environmental clearance (S.O. 1533(E), 2006)", "authority": "SEIAA or the Ministry of Environment and Forests", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 9", "pages": [15], "quote": "Any activity as specified in the schedule to the Notification No. S.O. 1533(E) dated the 14th September, 2006"}},
+          {"id": "pollution", "when": "Covered by Pollution Control Board statutes", "authority": "Kerala State Pollution Control Board", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 10", "pages": [15], "quote": "As per prevailing statutes of the Kerala State Pollution Control Board."}},
+          {"id": "terminal", "when": "A bus stand, mobility hub or other traffic terminal", "authority": "Chief Town Planner", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 11", "pages": [15], "quote": "Proposed traffic terminal stations like mobility hubs, bus stands or inter-state bus terminals"}},
+          {"id": "airport", "when": "Within 20 km of an airport reference point, in its colour coded zoning map, or higher than 150 m elevation", "authority": "Airport Authority of India", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 14", "pages": [16, 17], "quote": "Proposed buildings within 20km vicinity from Airport Reference Point (ARP) and/or as per the colour coded zoning map approved for each airport"}},
+          {"id": "electrical", "when": "A single storey building below an electrical line without the required clearance, or a transformer", "authority": "Chief Electrical Inspector", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 15", "pages": [17], "quote": "Proposed single storeyed buildings below the Electrical line and if clearance not available as per rule 22 (5) Table 2"}},
+          {"id": "monument", "when": "Within 300 m of a monument or area protected by the Archaeological Survey of India", "authority": "Archaeological Survey of India", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 16", "pages": [17], "quote": "Any activity within 300 metre distance from any protected monument/area notified by the Archaeological Survey of India"}},
+          {"id": "state_archaeology", "when": "Covered by State Archaeology Department statutes", "authority": "Kerala State Archaeology Department", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 17", "pages": [17], "quote": "As per prevailing statutes of Kerala State Archaeology Department"}},
+          {"id": "town_planner", "when": "An occupancy listed in Table 11", "authority": "District or Chief Town Planner, if required", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 18", "pages": [17], "quote": "Buildings of various occupancies as mentioned in Table 11 of these rules"}},
+          {"id": "town_planning_scheme", "when": "In the area of a town planning scheme", "authority": "District or Chief Town Planner, if required", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 19", "pages": [17], "quote": "building forms part of any Town Planning Scheme for the area"}},
+          {"id": "highway", "when": "Covered by National Highway Authority statutes", "authority": "National Highway Authority", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 20", "pages": [17], "quote": "As per prevailing statutes of National Highway Authority"}},
+          {"id": "energy", "when": "Covered by the Kerala energy conservation building code", "authority": "A building energy efficiency expert or certified energy auditor", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 21", "pages": [17], "quote": "As per prevailing statutes of the Kerala Energy Conservation and Sustainable Building Code Rules"}},
+          {"id": "other", "when": "Any other department's permission that the work needs", "authority": "The department concerned", "source": {"doc": "kmbr_2025", "rule": "5(4), Table A, item 22", "pages": [17], "quote": "Required permission/No Objection Certificate"}}
+        ]
+      },
+      "inspection": {
+        "medium_risk": {"occupancy": "G1", "built_up_le": 200, "condition": "in the Pollution Control Board green category", "source": {"doc": "kmbr_2025", "rule": "2(1)(boa)", "pages": [7], "quote": "‘medium risk industrial buildings’ include buildings in G1 category with built up area not more than 200 sq.m., which are included in green category of the prevailing statutes of the Kerala State Pollution Control Board."}},
+        "site_verification": {"source": {"doc": "kmbr_2025", "rule": "9(2)", "pages": [19], "quote": "physical site verification by the Secretary or the officer duly authorised by the Secretary is not mandatory before issuing the permit and shall be conducted during the plinth level inspection."}},
+        "self_certified_scope": {"source": {"doc": "kmbr_2025", "rule": "19A(1)", "pages": [24], "quote": "after the words “low risk buildings”, the words “and medium risk industrial buildings” shall be inserted"}},
+        "steps": [],
+        "gap": "KMBR rules 19A to 19F set the forms, documents and time limits for self-certified permits and the plinth inspection. The amendment that inserted them has not been found in an official copy, so they are not listed here; ask the municipality."
       }
     }
   }

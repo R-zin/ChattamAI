@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -30,6 +30,7 @@ from app.routes.rag_v2 import (
     export_ksmart_payload,
 )
 from app.rules.models import ComplianceEvaluation, PlanFacts
+from app.rules.submission import estimate_fees, submission_readiness
 from app.services.application_model import (
     Application,
     ApplicationDocument,
@@ -67,10 +68,17 @@ class FactsPatch(BaseModel):
 class AdvanceRequest(BaseModel):
     manual_entry: bool = False
     acknowledge_open_queries: bool = False
+    acknowledge_unconfirmed_items: bool = False
 
 
 class StageRequest(BaseModel):
     stage: str
+
+
+class ChecklistPatch(BaseModel):
+    """Checklist document id -> confirmed (ready, or does not apply)."""
+
+    items: Dict[str, bool]
 
 
 class AnswerRequest(BaseModel):
@@ -107,19 +115,60 @@ def _event(
     )
 
 
-def _bad_facts(values: Dict[str, Any]) -> List[str]:
-    """Names of facts whose value cannot be right (missing ones are fine here)."""
+def _fact_problems(values: Dict[str, Any]) -> Tuple[List[str], List[str]]:
+    """``(facts with an invalid value, facts that contradict each other)``.
+
+    The second list holds the model's own messages, e.g. a total floor area above
+    the built-up area. Missing facts are fine here. The model compares facts only
+    once every required one is present.
+    """
     try:
         PlanFacts(**values)
     except ValidationError as exc:
-        return sorted(
-            {
-                str(e["loc"][0])
-                for e in exc.errors()
-                if e.get("loc") and e.get("type") != "missing"
-            }
+        errors = [e for e in exc.errors() if e.get("type") != "missing"]
+        return (
+            sorted({str(e["loc"][0]) for e in errors if e.get("loc")}),
+            [
+                str(e["msg"]).replace("Value error, ", "", 1)
+                for e in errors
+                if not e.get("loc")
+            ],
         )
-    return []
+    return [], []
+
+
+def _reject_bad_facts(values: Dict[str, Any]) -> None:
+    bad, conflicts = _fact_problems(values)
+    if bad:
+        raise HTTPException(
+            status_code=422, detail={"message": "Invalid values.", "invalid_facts": bad}
+        )
+    if conflicts:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": " ".join(conflicts), "conflicts": conflicts},
+        )
+
+
+def _without_conflicts(
+    facts: Dict[str, Any], read: Dict[str, Any]
+) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """Read values that fit ``facts``, and why each other one was left out.
+
+    A drawing value never displaces what the application already holds: one that
+    contradicts it is skipped and reported, for the user to settle.
+    """
+    if not _fact_problems({**facts, **read})[1]:
+        return read, {}
+    kept: Dict[str, Any] = {}
+    skipped: Dict[str, str] = {}
+    for k in sorted(read, key=lambda k: (k not in workflow.REQUIRED_FACTS, k)):
+        conflicts = _fact_problems({**facts, **kept, k: read[k]})[1]
+        if conflicts:
+            skipped[k] = " ".join(conflicts)
+        else:
+            kept[k] = read[k]
+    return kept, skipped
 
 
 def _clean_values(values: Dict[str, Any]) -> Dict[str, Any]:
@@ -135,13 +184,10 @@ def _apply_facts(
     set_values: Dict[str, Any],
     clear: List[str],
     source: str,
-    *,
-    keep_entered: bool = False,
 ) -> List[str]:
     """Merge facts into the application; return the keys that changed.
 
-    ``keep_entered`` stops a drawing read from overwriting a fact the user
-    entered by hand. Unknown or invalid values are a 422, never dropped.
+    Unknown, invalid or contradictory values are a 422, never dropped.
     """
     unknown = sorted(k for k in list(set_values) + list(clear) if k not in _FACT_FIELDS)
     if unknown:
@@ -151,16 +197,10 @@ def _apply_facts(
     facts = dict(app.facts or {})
     sources = dict(app.fact_sources or {})
     values = _clean_values(set_values)
-    if keep_entered:
-        values = {k: v for k, v in values.items() if sources.get(k) != "entered"}
     candidate = {**facts, **values}
     for k in clear:
         candidate.pop(k, None)
-    bad = _bad_facts(candidate)
-    if bad:
-        raise HTTPException(
-            status_code=422, detail={"message": "Invalid values.", "invalid_facts": bad}
-        )
+    _reject_bad_facts(candidate)
     changed = [
         k for k in set(candidate) | set(facts) if candidate.get(k) != facts.get(k)
     ]
@@ -247,6 +287,7 @@ def _detail(db: Session, app: Application) -> Dict[str, Any]:
         .all()
     )
     out = _summary(app, sum(q.status in workflow.OPEN_QUERY_STATUSES for q in queries))
+    fees, readiness = _submission(app)
     out.update(
         {
             "facts": app.facts or {},
@@ -256,6 +297,10 @@ def _detail(db: Session, app: Application) -> Dict[str, Any]:
             ),
             "manual_entry": bool(app.manual_entry),
             "latest_result": app.latest_result,
+            "fee_estimate": fees,
+            "submission": readiness,
+            "acknowledged_open_queries": bool(app.acknowledged_open_queries),
+            "acknowledged_unconfirmed_items": bool(app.acknowledged_unconfirmed_items),
             "documents": [
                 {
                     "id": d.id,
@@ -281,6 +326,29 @@ def _detail(db: Session, app: Application) -> Dict[str, Any]:
         }
     )
     return out
+
+
+def _plan_facts(app: Application) -> Optional[PlanFacts]:
+    """The stored facts as a model, or None while they cannot be one yet."""
+    try:
+        return PlanFacts(**(app.facts or {}))
+    except ValidationError:
+        return None
+
+
+def _submission(
+    app: Application,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """Fee estimate and document checklist, worked out from the current facts."""
+    facts = _plan_facts(app)
+    if facts is None:
+        return None, None
+    readiness = submission_readiness(facts)
+    confirmed = set(app.confirmed_items or [])
+    for item in readiness["documents"]:
+        item["confirmed"] = item["id"] in confirmed
+    readiness["unconfirmed"] = sum(not d["confirmed"] for d in readiness["documents"])
+    return estimate_fees(facts), readiness
 
 
 def _commit(db: Session, app: Application) -> Dict[str, Any]:
@@ -380,23 +448,45 @@ async def upload_document(
         finally:
             tmp.unlink(missing_ok=True)
         values = _clean_values(values)
-        bad = _bad_facts(values)
+        bad = _fact_problems(values)[0]
         for k in bad:  # a misread is dropped, never corrected
             values.pop(k, None)
+        stated = dict(app.facts or {})
+        entered = {
+            k for k, v in (app.fact_sources or {}).items() if v == "entered"
+        } & set(stated)
+        # Facts from an earlier drawing may be replaced; entered ones may not.
+        base = {k: v for k, v in stated.items() if k in entered or k not in values}
+        usable, skipped = _without_conflicts(
+            base, {k: v for k, v in values.items() if k not in entered}
+        )
         sources = {
             k: (v if v in FACT_SOURCES else "area statement")
             for k, v in sources.items()
             if k in values
         }
-        extracted = {"values": jsonable_encoder(values), "sources": sources}
+        extracted = {
+            "values": jsonable_encoder(values),
+            "sources": sources,
+            "skipped": skipped,
+        }
         before = dict(app.fact_sources or {})
-        changed = _apply_facts(app, values, [], "area statement", keep_entered=True)
+        # An older drawing value that the new one contradicts goes with it.
+        dropped = [k for k in skipped if k in stated]
+        changed = _apply_facts(app, usable, dropped, "area statement")
         merged = dict(app.fact_sources or {})
         for k in changed:  # keep the drawing's own source label
-            merged[k] = sources.get(k) or "area statement"
+            if k in merged:
+                merged[k] = sources.get(k) or "area statement"
         app.fact_sources = merged
-        if before != merged or changed:
-            _event(db, app, "facts_read", {"facts": changed}, actor)
+        if before != merged or changed or skipped:
+            _event(
+                db,
+                app,
+                "facts_read",
+                {"facts": changed, "skipped": skipped},
+                actor,
+            )
     else:
         if not filename.lower().endswith(SUPPORTING_SUFFIXES):
             raise HTTPException(
@@ -438,6 +528,8 @@ def advance(
         > 0
     )
     manual = bool(app.manual_entry or req.manual_entry)
+    readiness = _submission(app)[1]
+    unconfirmed = readiness["unconfirmed"] if readiness else 0
     try:
         target = workflow.check_advance(
             stage=app.stage,
@@ -448,6 +540,8 @@ def advance(
             facts_version=app.facts_version,
             open_queries=_open_count(db, app),
             acknowledge_open_queries=req.acknowledge_open_queries,
+            unconfirmed_items=unconfirmed,
+            acknowledge_unconfirmed_items=req.acknowledge_unconfirmed_items,
         )
     except workflow.WorkflowError as exc:
         raise HTTPException(
@@ -460,6 +554,10 @@ def advance(
         app.acknowledged_open_queries = bool(
             _open_count(db, app) and req.acknowledge_open_queries
         )
+    if previous == "inspection_readiness":
+        app.acknowledged_unconfirmed_items = bool(
+            unconfirmed and req.acknowledge_unconfirmed_items
+        )
     app.stage = target
     _event(
         db,
@@ -468,9 +566,10 @@ def advance(
         {
             "from": previous,
             "to": target,
-            "acknowledged_open_queries": app.acknowledged_open_queries
-            if target == "ready_to_submit"
-            else False,
+            "acknowledged_open_queries": previous == "queries"
+            and bool(app.acknowledged_open_queries),
+            "acknowledged_unconfirmed_items": previous == "inspection_readiness"
+            and bool(app.acknowledged_unconfirmed_items),
         },
         actor,
     )
@@ -496,7 +595,10 @@ def go_back(
         )
     previous = app.stage
     app.stage = req.stage
-    app.acknowledged_open_queries = False
+    # An acknowledgement is given on leaving its stage, so it lapses on return.
+    if not workflow.can_go_back(req.stage, "queries"):
+        app.acknowledged_open_queries = False
+    app.acknowledged_unconfirmed_items = False
     _event(db, app, "stage_changed", {"from": previous, "to": req.stage}, actor)
     return _commit(db, app)
 
@@ -526,6 +628,7 @@ async def scrutinise(
                 "missing_facts": absent,
             },
         )
+    _reject_bad_facts(app.facts or {})
     facts = PlanFacts(**(app.facts or {}))
     sources = {
         k: v
@@ -547,10 +650,18 @@ async def scrutinise(
         .all()
     )
     by_check = {q.check_id: q for q in rows}
+    current = workflow.queries_from_checks(evaluation.get("checks") or [])
     upserts, opened, resolved, reopened = workflow.reconcile(
-        {cid: {"status": q.status} for cid, q in by_check.items()},
-        workflow.queries_from_checks(evaluation.get("checks") or []),
-        run,
+        {cid: {"status": q.status} for cid, q in by_check.items()}, current, run
+    )
+    last_run = (
+        db.query(ApplicationEvent)
+        .filter(
+            ApplicationEvent.application_id == app.application_id,
+            ApplicationEvent.type == "scrutiny_run",
+        )
+        .order_by(ApplicationEvent.id.desc())
+        .first()
     )
     for u in upserts:
         row = by_check.get(u["check_id"])
@@ -573,8 +684,10 @@ async def scrutinise(
         "executive_summary": shaped["executive_summary"],
         "evaluation": evaluation,
         "remediations": jsonable_encoder(shaped.get("remediations")),
+        "verification": jsonable_encoder(shaped.get("verification")),
     }
     app.acknowledged_open_queries = False
+    app.acknowledged_unconfirmed_items = False
     previous = app.stage
     app.stage = "queries"
     _event(
@@ -587,11 +700,65 @@ async def scrutinise(
             "opened": opened,
             "reopened": reopened,
             "resolved": resolved,
+            "unchanged": workflow.run_diff(current, opened, reopened),
+            "facts": app.facts or {},
+            "changed_facts": workflow.changed_facts(
+                (last_run.detail or {}).get("facts") if last_run else None,
+                app.facts or {},
+            ),
             "report_id": shaped.get("report_id"),
             "from_stage": previous,
         },
         actor,
     )
+    return _commit(db, app)
+
+
+@router.patch("/{application_id}/checklist")
+def patch_checklist(
+    application_id: int,
+    req: ChecklistPatch,
+    db: Session = Depends(get_db),
+    actor: Actor = Depends(require_auth),
+) -> Dict[str, Any]:
+    """Confirm (or un-confirm) documents of the submission checklist."""
+    app = _load(db, application_id, actor)
+    if app.stage == "ready_to_submit":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "Go back to inspection readiness to change the checklist.",
+                "code": "too_late",
+            },
+        )
+    readiness = _submission(app)[1]
+    if readiness is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "The checklist needs the required facts first.",
+                "code": "missing_facts",
+            },
+        )
+    known = {d["id"] for d in readiness["documents"]}
+    unknown = sorted(set(req.items) - known)
+    if unknown:
+        raise HTTPException(
+            status_code=422, detail=f"Unknown documents: {', '.join(unknown)}"
+        )
+    before = set(app.confirmed_items or [])
+    after = (before | {k for k, v in req.items.items() if v}) - {
+        k for k, v in req.items.items() if not v
+    }
+    if after != before:
+        app.confirmed_items = sorted(after)
+        _event(
+            db,
+            app,
+            "checklist_changed",
+            {"confirmed": sorted(after - before), "cleared": sorted(before - after)},
+            actor,
+        )
     return _commit(db, app)
 
 
@@ -666,6 +833,9 @@ def export_package(
         .filter(ApplicationDocument.application_id == app.application_id)
         .all()
     )
+    fees, readiness = _submission(app)
+    payload["fee_estimate"] = fees
+    payload["submission"] = readiness
     payload["application"] = {
         "application_id": app.application_id,
         "title": app.title,
@@ -673,6 +843,7 @@ def export_package(
         "scrutiny_runs": app.scrutiny_runs,
         "latest_status": app.latest_status,
         "acknowledged_open_queries": bool(app.acknowledged_open_queries),
+        "acknowledged_unconfirmed_items": bool(app.acknowledged_unconfirmed_items),
         "outstanding_queries": [
             _query_out(q) for q in queries if q.status in workflow.OPEN_QUERY_STATUSES
         ],

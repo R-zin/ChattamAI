@@ -196,13 +196,24 @@ def test_scrutiny_creates_queries_and_answering_resolves_them(app_client):
         assert after["rear_yard"]["resolved_in_run"] == 2
     run2 = [e for e in r["events"] if e["type"] == "scrutiny_run"][-1]["detail"]
     assert run2["run"] == 2
+    # The run records what changed since the previous one.
+    assert {"fact": "rear_setback_m", "from": None, "to": 2.5} in run2["changed_facts"]
+    outstanding = {c for c, x in after.items() if x["status"] == "open"}
+    assert outstanding == set(run2["opened"] + run2["reopened"] + run2["unchanged"])
+
+
+def to_ready(client, aid):
+    client.post(f"{BASE}/{aid}/scrutinise")
+    r = adv(client, aid, acknowledge_open_queries=True)
+    assert r.status_code == 200 and r.json()["stage"] == "fee_estimate"
+    assert adv(client, aid).json()["stage"] == "inspection_readiness"
+    r = adv(client, aid, acknowledge_unconfirmed_items=True)
+    assert r.status_code == 200 and r.json()["stage"] == "ready_to_submit"
 
 
 def test_acknowledged_open_queries_reach_ready_and_the_export(app_client):
     aid = to_scrutiny(app_client, FACTS)
-    app_client.post(f"{BASE}/{aid}/scrutinise")
-    r = adv(app_client, aid, acknowledge_open_queries=True)
-    assert r.status_code == 200 and r.json()["stage"] == "ready_to_submit"
+    to_ready(app_client, aid)
     pkg = app_client.get(f"{BASE}/{aid}/export")
     assert pkg.status_code == 200, pkg.text
     body = pkg.json()
@@ -210,6 +221,9 @@ def test_acknowledged_open_queries_reach_ready_and_the_export(app_client):
     assert meta["advisory"] is True and "Not a permit" in meta["disclaimer"]
     app_info = body["application"]
     assert app_info["acknowledged_open_queries"] is True
+    assert app_info["acknowledged_unconfirmed_items"] is True
+    assert body["fee_estimate"]["total_min"] == 500 + 50 * 180
+    assert body["submission"]["unconfirmed"] == len(body["submission"]["documents"])
     assert app_info["outstanding_queries"]
     assert app_info["fact_sources"]["jurisdiction"] == "entered"
     text = pkg.text.lower()
@@ -220,8 +234,8 @@ def test_acknowledged_open_queries_reach_ready_and_the_export(app_client):
 
 def test_changing_facts_after_ready_blocks_export(app_client):
     aid = to_scrutiny(app_client, FACTS)
-    app_client.post(f"{BASE}/{aid}/scrutinise")
-    adv(app_client, aid, acknowledge_open_queries=True)
+    to_ready(app_client, aid)
+    assert app_client.get(f"{BASE}/{aid}/export").status_code == 200
     app_client.patch(f"{BASE}/{aid}/facts", json={"facts": {"front_setback_m": 4.0}})
     assert app_client.get(f"{BASE}/{aid}/export").status_code == 409
 
@@ -283,3 +297,109 @@ def test_applications_are_private_to_their_owner(app_client, monkeypatch):
         app_client.post(f"{BASE}/{aid}/advance", json={}, headers=other).status_code
         == 404
     )
+
+
+# -- facts that contradict each other -----------------------------------------------------
+def test_contradictory_facts_are_rejected_with_the_reason(app_client):
+    aid = to_scrutiny(app_client, FACTS)
+    r = app_client.patch(
+        f"{BASE}/{aid}/facts", json={"facts": {"total_floor_area_sqm": 400.0}}
+    )
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["conflicts"] and "floor area" in detail["message"].lower()
+    assert not detail["message"].startswith("Value error")
+    # Nothing was stored, so scrutiny still runs.
+    assert app_client.post(f"{BASE}/{aid}/scrutinise").status_code == 200
+
+
+def test_scrutiny_of_stored_contradictory_facts_is_a_422(app_client):
+    from app.services.application_model import Application
+
+    aid = to_scrutiny(app_client, FACTS)
+    db = SessionLocal()
+    try:  # as an application saved before the check existed could be
+        row = db.get(Application, aid)
+        row.facts = {**row.facts, "total_floor_area_sqm": 400.0}
+        db.commit()
+    finally:
+        db.close()
+    r = app_client.post(f"{BASE}/{aid}/scrutinise")
+    assert r.status_code == 422 and r.json()["detail"]["conflicts"]
+    got = app_client.get(f"{BASE}/{aid}").json()
+    assert got["fee_estimate"] is None and got["submission"] is None
+
+
+def test_drawing_value_that_contradicts_an_entered_fact_is_skipped(
+    app_client, tmp_path, monkeypatch
+):
+    import app.pdf_intel.normalizer as normalizer
+
+    monkeypatch.setattr(
+        normalizer,
+        "read_plan_values_from_pdf",
+        lambda path: (
+            {"total_floor_area_sqm": 400.0, "building_height_m": 6.5},
+            {"total_floor_area_sqm": "area statement", "building_height_m": "OCR"},
+        ),
+    )
+    aid = make(app_client, FACTS)["application_id"]
+    r = app_client.post(
+        f"{BASE}/{aid}/documents",
+        data={"kind": "plan_drawing"},
+        files={"file": ("p.pdf", pdf_bytes(tmp_path, "plan"), "application/pdf")},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert "total_floor_area_sqm" not in body["facts"]
+    assert body["facts"]["built_up_area_sqm"] == 180.0
+    assert body["facts"]["building_height_m"] == 6.5
+    assert body["fact_sources"]["building_height_m"] == "OCR"
+    read = next(e for e in body["events"] if e["type"] == "facts_read")
+    assert list(read["detail"]["skipped"]) == ["total_floor_area_sqm"]
+
+
+# -- fee estimate and inspection readiness ---------------------------------------------------
+def test_fee_and_checklist_appear_once_the_required_facts_are_known(app_client):
+    a = make(app_client, {"jurisdiction": "panchayat"})
+    assert a["fee_estimate"] is None and a["submission"] is None
+    r = app_client.patch(
+        f"{BASE}/{a['application_id']}/checklist", json={"items": {"ownership": True}}
+    )
+    assert r.status_code == 409
+
+
+def test_checklist_confirmations_gate_the_last_stage(app_client):
+    aid = to_scrutiny(app_client, FACTS)
+    app_client.post(f"{BASE}/{aid}/scrutinise")
+    adv(app_client, aid, acknowledge_open_queries=True)
+    adv(app_client, aid)
+    r = adv(app_client, aid)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "unconfirmed_items"
+
+    url = f"{BASE}/{aid}/checklist"
+    assert app_client.patch(url, json={"items": {"nope": True}}).status_code == 422
+    docs = app_client.get(f"{BASE}/{aid}").json()["submission"]["documents"]
+    body = app_client.patch(url, json={"items": {d["id"]: True for d in docs}}).json()
+    assert body["submission"]["unconfirmed"] == 0
+    body = app_client.patch(url, json={"items": {"ownership": False}}).json()
+    assert body["submission"]["unconfirmed"] == 1
+    assert body["events"][-1]["detail"] == {"confirmed": [], "cleared": ["ownership"]}
+    app_client.patch(url, json={"items": {"ownership": True}})
+
+    ready = adv(app_client, aid).json()
+    assert ready["stage"] == "ready_to_submit"
+    assert ready["acknowledged_unconfirmed_items"] is False
+    assert ready["acknowledged_open_queries"] is True
+    late = app_client.patch(url, json={"items": {"ownership": False}})
+    assert late.status_code == 409
+
+
+def test_going_back_to_fees_keeps_the_query_acknowledgement(app_client):
+    aid = to_scrutiny(app_client, FACTS)
+    to_ready(app_client, aid)
+    r = app_client.post(f"{BASE}/{aid}/stage", json={"stage": "fee_estimate"}).json()
+    assert r["acknowledged_open_queries"] is True
+    assert r["acknowledged_unconfirmed_items"] is False
+    r = app_client.post(f"{BASE}/{aid}/stage", json={"stage": "queries"}).json()
+    assert r["acknowledged_open_queries"] is False

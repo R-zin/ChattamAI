@@ -1,10 +1,11 @@
 """Stage rules and query generation for an application (no I/O).
 
 Stages, in order: start, documents, facts_review, scrutiny, queries,
-ready_to_submit. Moving forward goes through :func:`check_advance`; moving back
-is always allowed (:func:`can_go_back`). Fee and inspection stages are not part
-of this workflow. Nothing here approves a plan: ``ready_to_submit`` only means
-the self-assessment has no unresolved queries (or the user acknowledged them).
+fee_estimate, inspection_readiness, ready_to_submit. Moving forward goes through
+:func:`check_advance`; moving back is always allowed (:func:`can_go_back`).
+Nothing here approves a plan: ``ready_to_submit`` only means the self-assessment
+has no unresolved queries or unconfirmed documents (or the user acknowledged
+them).
 
 Python 3.9 compatible.
 """
@@ -19,6 +20,8 @@ STAGES: Tuple[str, ...] = (
     "facts_review",
     "scrutiny",
     "queries",
+    "fee_estimate",
+    "inspection_readiness",
     "ready_to_submit",
 )
 
@@ -66,6 +69,8 @@ def check_advance(
     facts_version: int,
     open_queries: int,
     acknowledge_open_queries: bool,
+    unconfirmed_items: int = 0,
+    acknowledge_unconfirmed_items: bool = False,
 ) -> str:
     """The stage after ``stage``, or raise WorkflowError naming what is missing."""
     target = next_stage(stage)
@@ -93,17 +98,24 @@ def check_advance(
     elif stage == "scrutiny":
         if scrutinised_version is None:
             raise WorkflowError("Run scrutiny first.", "no_scrutiny")
+    elif scrutinised_version != facts_version:  # every stage after scrutiny
+        raise WorkflowError(
+            "The facts changed since the last scrutiny; run it again.",
+            "stale_scrutiny",
+        )
     elif stage == "queries":
-        if scrutinised_version != facts_version:
-            raise WorkflowError(
-                "The facts changed since the last scrutiny; run it again.",
-                "stale_scrutiny",
-            )
         if open_queries and not acknowledge_open_queries:
             raise WorkflowError(
                 f"{open_queries} quer{'y is' if open_queries == 1 else 'ies are'} "
                 "still open. Resolve them, or acknowledge them to continue.",
                 "open_queries",
+            )
+    elif stage == "inspection_readiness":
+        if unconfirmed_items and not acknowledge_unconfirmed_items:
+            raise WorkflowError(
+                f"{unconfirmed_items} document{'' if unconfirmed_items == 1 else 's'} "
+                "not confirmed yet. Confirm, or acknowledge to continue.",
+                "unconfirmed_items",
             )
     return target
 
@@ -124,9 +136,8 @@ def queries_from_checks(checks: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]
         parameter = c.get("parameter") or c.get("id") or ""
         if status == "needs_input":
             names = ", ".join(m.replace("_", " ") for m in missing_facts) or "a fact"
-            message = f"{parameter}: the plan does not state {names}."
-            if detail:
-                message += f" {detail}"
+            # The engine's own note already says what is missing and why.
+            message = detail or f"The plan does not state {names}."
         else:
             message = detail or f"{parameter} does not meet the limit."
         out.append(
@@ -183,3 +194,24 @@ def reconcile(
         if cid not in seen and prior["status"] != "resolved"
     ]
     return upserts, opened, resolved, reopened
+
+
+def run_diff(
+    current: List[Dict[str, Any]], opened: List[str], reopened: List[str]
+) -> List[str]:
+    """Check ids still outstanding from the previous run (neither new nor reopened)."""
+    moved = set(opened) | set(reopened)
+    return [q["check_id"] for q in current if q["check_id"] not in moved]
+
+
+def changed_facts(
+    before: Optional[Dict[str, Any]], after: Dict[str, Any]
+) -> List[Dict[str, Any]]:
+    """Facts that differ between two runs (``None`` = not stated)."""
+    if before is None:
+        return []
+    return [
+        {"fact": k, "from": before.get(k), "to": after.get(k)}
+        for k in sorted(set(before) | set(after))
+        if before.get(k) != after.get(k)
+    ]

@@ -56,5 +56,12 @@ def test_column_fallbacks_only_run_when_alembic_failed(monkeypatch, alembic_ok):
         "_ensure_report_verification_column",
         lambda: calls.append("report"),
     )
+    monkeypatch.setattr(
+        database_init,
+        "_ensure_application_checklist_columns",
+        lambda: calls.append("application"),
+    )
     database_init.init_db()
-    assert calls == ([] if alembic_ok else ["create_all", "user", "report"])
+    assert calls == (
+        [] if alembic_ok else ["create_all", "user", "report", "application"]
+    )

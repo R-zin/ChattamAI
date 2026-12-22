@@ -30,10 +30,7 @@ function useEngineStatus() {
 }
 
 const NAV = [
-  { to: '/', label: 'Dashboard', icon: 'layout-dashboard', end: true },
-  { to: '/workbench', label: 'PDF Visual Workbench', icon: 'eye' },
-  { to: '/new-check', label: 'New Compliance Check', icon: 'plus-square' },
-  { to: '/reports', label: 'Reports', icon: 'file-text' },
+  { to: '/applications', label: 'Applications', icon: 'folder' },
   { to: '/kbr', label: 'KBR Knowledge Base', icon: 'database' },
   { to: '/settings', label: 'Settings', icon: 'settings' },
 ]
@@ -115,7 +112,7 @@ export default function AppShell({ children }) {
           {/* Navigation links */}
           <nav className="space-y-0.5" onClick={() => setOpen(false)}>
             {NAV.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className="block">
+              <NavLink key={item.to} to={item.to} className="block">
                 {({ isActive }) => (
                   <span
                     aria-current={isActive ? 'page' : undefined}

@@ -136,9 +136,8 @@ def queries_from_checks(checks: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]
         parameter = c.get("parameter") or c.get("id") or ""
         if status == "needs_input":
             names = ", ".join(m.replace("_", " ") for m in missing_facts) or "a fact"
-            message = f"{parameter}: the plan does not state {names}."
-            if detail:
-                message += f" {detail}"
+            # The engine's own note already says what is missing and why.
+            message = detail or f"The plan does not state {names}."
         else:
             message = detail or f"{parameter} does not meet the limit."
         out.append(

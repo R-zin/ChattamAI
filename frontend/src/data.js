@@ -249,12 +249,14 @@ async function request(path, opts = {}) {
   return res.json()
 }
 
-const postJson = (path, body) =>
+const sendJson = (method) => (path, body) =>
   request(path, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
+const postJson = sendJson('POST')
+const patchJson = sendJson('PATCH')
 
 function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
@@ -271,22 +273,6 @@ function saveBlob(blob, filename) {
 }
 
 // ---- symbolic V2 engine ----------------------------------------------------------
-export async function checkPdfV2(file) {
-  const fd = new FormData()
-  fd.append('file', file)
-  return request('/api/v2/check/pdf', { method: 'POST', body: fd })
-}
-
-// Re-run the checks on reviewed facts (saved as a report). factSources marks
-// each fact's origin; facts the user typed are 'entered'.
-export async function checkFactsV2({ facts, factSources = {}, documentName = null }) {
-  return postJson('/api/v2/check/facts', {
-    facts,
-    fact_sources: factSources,
-    document_name: documentName,
-  })
-}
-
 // The advisory PDF for exactly the facts on screen (lists each fact's source).
 export async function exportFactsReportV2({ facts, factSources = {}, documentName = null }) {
   const res = await send('/api/v2/reports/pdf', {
@@ -302,8 +288,65 @@ export async function evaluatePlanFactsV2(facts = {}) {
   return postJson('/api/v2/evaluate', facts)
 }
 
-export async function exportKSmartV2(payload) {
-  return postJson('/api/v2/reports/ksmart', payload)
+// ---- applications (one plan taken stage by stage) ----------------------------------
+// Every call that changes an application returns its full, updated detail.
+const APPLICATIONS = '/api/v2/applications'
+const applicationPath = (id, rest = '') => `${APPLICATIONS}/${encodeURIComponent(id)}${rest}`
+
+export const APPLICATIONS_PAGE = 50
+
+export async function fetchApplications(offset = 0) {
+  const data = await request(`${APPLICATIONS}?limit=${APPLICATIONS_PAGE}&offset=${offset}`)
+  return Array.isArray(data) ? data : []
+}
+
+export const fetchApplication = (id) => request(applicationPath(id))
+
+export const createApplication = ({ title, facts = {} }) => postJson(APPLICATIONS, { title, facts })
+
+// `facts` as the review form gives them: null = not stated, so it is cleared.
+export function saveApplicationFacts(id, facts) {
+  const set = {}
+  const clear = []
+  for (const [k, v] of Object.entries(facts)) {
+    if (v === null || v === undefined) clear.push(k)
+    else set[k] = v
+  }
+  return patchJson(applicationPath(id, '/facts'), { facts: set, clear })
+}
+
+export function uploadApplicationDocument(id, kind, file) {
+  const fd = new FormData()
+  fd.append('kind', kind)
+  fd.append('file', file)
+  return request(applicationPath(id, '/documents'), { method: 'POST', body: fd })
+}
+
+export const advanceApplication = (id, options = {}) => postJson(applicationPath(id, '/advance'), options)
+
+export const returnToStage = (id, stage) => postJson(applicationPath(id, '/stage'), { stage })
+
+export const scrutiniseApplication = (id) => postJson(applicationPath(id, '/scrutinise'), {})
+
+export const answerApplicationQuery = (id, queryId, { response, facts = {} }) =>
+  postJson(applicationPath(id, `/queries/${encodeURIComponent(queryId)}/answer`), { response, facts })
+
+export const confirmChecklistItem = (id, item, confirmed) =>
+  patchJson(applicationPath(id, '/checklist'), { items: { [item]: confirmed } })
+
+export async function downloadApplicationPackage(id) {
+  const res = await send(applicationPath(id, '/export'))
+  saveBlob(await res.blob(), `self-assessment-application-${id}.json`)
+}
+
+// Backend times are UTC without a zone suffix.
+export function formatTime(value) {
+  if (!value) return '—'
+  const text = String(value)
+  const date = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(text) ? text : `${text}Z`)
+  return Number.isNaN(date.getTime())
+    ? '—'
+    : date.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 // ---- RAG compliance check ----------------------------------------------------------
@@ -346,6 +389,9 @@ const REPORT_STATUS = {
   incomplete: 'incomplete',
   pass: 'compliant',
 }
+
+// Display metadata for an engine status (pass | fail | incomplete).
+export const engineStatusMeta = (status) => STATUS_META[REPORT_STATUS[status]] || null
 
 export function summarizeReport(r) {
   const status = REPORT_STATUS[r.status] || deriveStatus(r)

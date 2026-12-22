@@ -128,7 +128,9 @@ def estimate_fees(facts: PlanFacts) -> Dict[str, Any]:
             scenarios.append(
                 {
                     "id": row["body"],
-                    "label": row["label"],
+                    "label": row["label"]
+                    if exemption is None
+                    else f"{row['label']}, exemption does not apply",
                     "exempt": False,
                     "application_fee": application_fee,
                     "application_slab": _slab_label(app_i, app_fee["slabs_le"]),

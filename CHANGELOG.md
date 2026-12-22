@@ -8,7 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Application workflow, backend** (`/api/v2/applications`): one case per plan that moves through start, documents, facts review, scrutiny, queries and ready to submit. Scrutiny reuses the symbolic engine; every failed check or check that needs a fact becomes a query that is answered, then closed (or reopened) by re-running scrutiny, and every step is kept on a timeline. Stages cannot be skipped, a plan drawing is read for the facts it states without overwriting facts the user entered, and the export package is only available when scrutiny matches the current facts. "Ready to submit" is advisory, never an approval. New tables (`application`, `application_document`, `application_query`, `application_event`, migration 0005). The frontend still uses the existing pages.
+- **Application pages** (`/applications`, `/applications/:id`): one case page per plan with a stepper, a panel for each stage and a timeline. It covers documents, facts review, checks with the what-if simulator, queries with their status and answers, fees, inspection readiness and the package download.
+- **Difference between scrutiny runs**: each run records which queries were resolved, are new, came back or are unchanged, and which facts changed since the run before.
+- **Fee estimate stage**: application and permit fee from Schedules I and II of the October 2025 notifications, each cited. Where a fact decides the fee and is not stated, every case is shown.
+- **Inspection readiness stage** (migration 0006): permit route, documents to have ready (confirmed by the user), site clearances and plinth inspection steps, each cited. The municipality (KMBR) procedure is shown as not sourced.
+- **Application workflow, backend** (`/api/v2/applications`): one case per plan that moves through start, documents, facts review, scrutiny, queries and ready to submit. Scrutiny reuses the symbolic engine; every failed check or check that needs a fact becomes a query that is answered, then closed (or reopened) by re-running scrutiny, and every step is kept on a timeline. Stages cannot be skipped, a plan drawing is read for the facts it states without overwriting facts the user entered, and the export package is only available when scrutiny matches the current facts. "Ready to submit" is advisory, never an approval. New tables (`application`, `application_document`, `application_query`, `application_event`, migration 0005).
 - **Structure-aware ingest** (`app/rag/structure.py`): chunks follow chapters, rules and tables, never cross a rule boundary, and carry a citable `rule_id` (`Rule 26, Table 4`), heading breadcrumb and PDF page. The breadcrumb is embedded and keyword-indexed with the text. Running page footers are stripped.
 - **Topic-aware multi-query retrieval** (`app/rag/retrieval.py`): the fact sheet is split by regulated topic, each topic is queried in the rulebook's vocabulary, all queries share one embedding call, and rankings are combined with reciprocal-rank fusion and MMR. Select with `RETRIEVAL_STRATEGY` (`advanced` default, `simple` = previous behaviour).
 - **Coverage grading with a corrective pass**: `retrieval.coverage` in the check response says, per regulated topic, whether a rule was retrieved. Gaps are passed to the analyst and summary prompts so an unretrieved topic is reported as not assessed instead of silently skipped.
@@ -26,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Frontend mock/demo mode** (`VITE_USE_MOCKS`), the demo credentials and guest login, the sample presets on New Check, the sample PDF in the Workbench, and the Projects and Activity pages (they had no backend and only showed fixed sample records).
 
 ### Changed
+- The sidebar is now Applications, Knowledge Base and Settings. `/` and `/workbench` lead to Applications; the Dashboard and PDF Visual Workbench pages are gone, and their functions are stages of an application. The quick check of text or an image and the report archive stay at `/new-check` and `/reports`, linked from Applications.
+- The page footer no longer names LSGD or a "clearance".
 - **Index format v4**: existing indexes are discarded on start and rebuilt by the startup ingest (or `POST /api/ingest`). This re-embeds the corpus once.
 - Default `TOP_K` raised from 6 to 8 so each regulated topic in a full fact sheet can keep its rule.
 - The analysis memo key now includes the retrieved rule set, so a different `top_k` or strategy never replays another prompt's answer.
@@ -37,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Page tests stub the backend with API-shaped fixtures (`src/test/fixtures.js`); the UI audit (`frontend/scripts/ui-audit`) runs against a real backend with `AUDIT_TOKEN`.
 
 ### Fixed
+- Application facts that contradict each other (for example a floor area above the built-up area) were stored and made scrutiny fail with a 500; they are now refused with the reason.
 - Knowledge page showed static demo statistics and estimated page/chunk counts in live mode; it now shows real numbers from the index, and marks uploaded-but-not-ingested documents as `NOT INDEXED`.
 - Knowledge page reported a failed ingestion as "Ingestion completed".
 - PDF certificate export (`/api/v2/check/pdf/export-report`) now sends the bearer token, so it works when `AUTH_REQUIRED` is on.

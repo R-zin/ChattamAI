@@ -51,6 +51,10 @@ in the rail footer (and the mobile bar and sign-in/up screens).
 
 ## Decisions
 
+- The Dashboard and Workbench below were later replaced by the Applications list and case page
+  (`src/pages/Applications.jsx`, `ApplicationCase.jsx`), so their screenshots here are historical.
+  A stage shows colour + label + glyph (✓ DONE, ● CURRENT, ○ TO DO); a completed stage can be
+  opened without moving the application back.
 - Stitch's screens are used as layout references only. Stitch added things this app does
   not have (a top bar with "Statutory Circulars", notifications, "Forgot password?", a
   statutory citation, an "audit hash" badge); none of that was implemented.

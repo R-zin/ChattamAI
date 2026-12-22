@@ -684,6 +684,7 @@ async def scrutinise(
         "executive_summary": shaped["executive_summary"],
         "evaluation": evaluation,
         "remediations": jsonable_encoder(shaped.get("remediations")),
+        "verification": jsonable_encoder(shaped.get("verification")),
     }
     app.acknowledged_open_queries = False
     app.acknowledged_unconfirmed_items = False

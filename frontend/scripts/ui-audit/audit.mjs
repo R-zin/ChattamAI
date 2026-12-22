@@ -7,8 +7,10 @@ const [base, out, themesArg] = process.argv.slice(2)
 const themes = (themesArg || 'default').split(',')
 fs.mkdirSync(out, { recursive: true })
 
-const ROUTES = ['/login', '/register', '/', '/new-check', '/workbench', '/analysis',
-  '/results', '/results/insufficient', '/kbr', '/reports', '/settings']
+// AUDIT_APPLICATION: id of an application to audit the case page with.
+const ROUTES = ['/login', '/register', '/applications', '/new-check', '/analysis',
+  '/results', '/results/insufficient', '/kbr', '/reports', '/settings',
+  ...(process.env.AUDIT_APPLICATION ? [`/applications/${process.env.AUDIT_APPLICATION}`] : [])]
 // Protected pages need a signed-in session against a real backend (there is no
 // mock mode): pass a bearer token from POST /auth/login/json as AUDIT_TOKEN.
 const token = process.env.AUDIT_TOKEN || ''

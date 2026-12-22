@@ -6,11 +6,7 @@ export function AppFooter() {
       <div>
         Kerala Building Rules (KBR 2019) Automated Compliance Engine
       </div>
-      <div className="flex items-center gap-3">
-        <span>LSGD Statutory Guidance</span>
-        <span className="text-ink-3">•</span>
-        <span>Advisory Clearance</span>
-      </div>
+      <div>Advisory self-assessment. The local body decides on a permit.</div>
     </footer>
   )
 }

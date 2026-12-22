@@ -239,6 +239,9 @@ Where a developer hooks in. Bold = the primary ones.
 | `app/pdf_intel/vision_extractor.py` | Vision-model reading of a drawing; `_stated_values()` keeps only what the model states |
 | `app/pdf_intel/drawing_extractor.py` | Title block: jurisdiction and occupancy as stated (`title block`) or guessed from wording (`title block keyword`), else `None` |
 | `app/routes/rag_v2.py` | `/api/v2/*`: evaluate (what-if), setbacks lookup, rule tables, `check/pdf` (422 with `missing_facts` when a required fact is not stated), `check/facts` (re-check reviewed facts, saved), PDF export from a drawing or from reviewed facts (`reports/pdf`), JSON export |
+| `app/applications/workflow.py` | Application stages, advance guards (`check_advance`), query generation from engine checks (`queries_from_checks`) and re-scrutiny reconciliation (`reconcile`); no I/O |
+| `app/routes/applications.py` | `/api/v2/applications/*`: create, list, get, facts patch, document upload (a plan drawing is read for facts), advance / go back, scrutinise, answer query, export package; owner-scoped when auth is on |
+| `app/services/application_model.py` | `Application`, `ApplicationDocument`, `ApplicationQuery`, `ApplicationEvent` tables |
 | `app/services/pdf_report_v2.py` | Advisory self-assessment PDF built from the engine's checks, listing each plan fact with its source or "not stated" |
 | `app/services/report_model.py` | `Report` row + `derive_status()` (engine status kept; `insufficient` when no rule was retrieved) |
 | `frontend/src/components/FactsReview.jsx` | Facts review form in the PDF workbench: blank = not stated, edited facts are sent with source `entered` |

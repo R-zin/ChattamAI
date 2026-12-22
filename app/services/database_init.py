@@ -106,6 +106,7 @@ def init_db() -> None:
     """
     from app.services import (  # noqa: F401  (register models)
         amendment_model,
+        application_model,
         dbmodel,
         report_model,
     )

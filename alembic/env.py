@@ -34,7 +34,12 @@ if config.config_file_name is not None:
 
 # Register all models on the shared Base's metadata. Importing the modules is
 # enough; both define their tables on app.services.database.Base.
-from app.services import dbmodel, report_model  # noqa: F401,E402
+from app.services import (  # noqa: F401,E402
+    amendment_model,
+    application_model,
+    dbmodel,
+    report_model,
+)
 from app.services.database import Base, DATABASE_URL  # noqa: E402
 
 target_metadata = Base.metadata

@@ -260,6 +260,65 @@ def test_low_risk_rows_follow_the_definition(key):
             assert "limited to two stor" in clause and row["storeys"] in clause
 
 
+@pytest.mark.parametrize("key", BOOKS)
+def test_fee_schedules_match_the_gazette_tables(key):
+    fees = DATA["rulebooks"][key]["fees"]
+    app, permit = fees["application"], fees["permit"]
+    tokens = _tokens(app["source"]["doc"], app["source"]["pages"])
+    start = 0
+    for row in app["rows"]:  # rows in printed order
+        start = _find_run(tokens, row["amounts"], start) + 1
+        assert start, row
+    doc, pages = permit["source"]["doc"], permit["source"]["pages"]
+    tokens = _tokens(doc, pages)
+    text = _squash(_page_text(doc, pages))
+    bodies = [r["body"] for r in app["rows"]]
+    start = 0
+    for row in permit["rows"]:
+        printed = [r for body in bodies for r in row["rates"][body]]
+        found = _find_run(tokens, printed, start)
+        assert found >= 0, row
+        # The occupancies are printed just before their own rates.
+        label = "".join(tokens[start:found])
+        assert label.endswith(",".join(row["occupancies"])), (label, row)
+        start = found + 1
+    for limit in (80, 150, 300):
+        assert f"equalto{limit}" in text
+    assert permit["slabs_le"] == [80, 150, 300] and app["slabs_le"] == [100, 300]
+
+
+@pytest.mark.parametrize("key", BOOKS)
+def test_every_occupancy_has_exactly_one_permit_rate(key):
+    rows = DATA["rulebooks"][key]["fees"]["permit"]["rows"]
+    listed = [o for r in rows for o in r["occupancies"]]
+    assert sorted(listed) == sorted(o.value for o in OccupancyGroup)
+
+
+@pytest.mark.parametrize("key", BOOKS)
+def test_submission_thresholds_follow_their_quotes(key):
+    book = DATA["rulebooks"][key]
+    fire = book["submission"]["fire"]
+    assert (
+        f"exceeding {fire['noc_area_gt']} square metres"
+        in (fire["noc_source"]["quote"])
+    )
+    assert f"exceeding {fire['noc_height_gt']} m" in fire["noc_source"]["quote"]
+    declared = fire["declaration_source"]["quote"]
+    assert f"exceeding {fire['declaration_area_gt']} sqm" in declared
+    assert f"below {fire['declaration_area_lt']} sqm" in declared
+    for occupancy in fire["listed_occupancies"]:
+        assert re.search(rf"\b{occupancy}\b", declared), occupancy
+    insp = book["inspection"]
+    medium = insp["medium_risk"]
+    assert f"not more than {medium['built_up_le']} sq.m" in medium["source"]["quote"]
+    if "max_excavation_m" in insp:
+        assert (
+            f"more than {insp['max_excavation_m']} metres"
+            in (insp["excavation"]["source"]["quote"])
+        )
+    assert insp["steps"] or insp["gap"]  # a missing procedure is stated, not hidden
+
+
 def test_rulebooks_differ_where_the_gazettes_differ():
     kp = DATA["rulebooks"]["kpbr"]["coverage_fsi"]
     km = DATA["rulebooks"]["kmbr"]["coverage_fsi"]

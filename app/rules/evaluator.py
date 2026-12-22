@@ -31,6 +31,7 @@ from app.rules.models import (
     RuleViolation,
 )
 from app.rules.rulebook import Rulebook, YardValues, rulebook_for
+from app.rules.submission import low_risk_match
 
 EPS = 1e-9
 
@@ -1045,29 +1046,14 @@ def evaluate_plan_facts(facts: PlanFacts) -> ComplianceEvaluation:
         applied.append(
             f"{rb.abbr} r.50(3): coverage, FSI and off-street parking do not apply (small plot)"
         )
-    for row in rb.low_risk["rows"]:
-        if row["occupancy"] != facts.occupancy.value:
-            continue
-        if facts.built_up_area_sqm >= row["built_up_lt"]:
-            continue
-        floors = facts.number_of_floors
-        if "max_storeys" in row and floors is not None and floors > row["max_storeys"]:
-            continue
-        subtype = facts.occupancy_subtype
-        if (
-            "subtypes" in row
-            and subtype is not None
-            and subtype.value not in row["subtypes"]
-        ):
-            continue
+    low_risk = low_risk_match(rb, facts)
+    if low_risk is not None:
+        row, conditions = low_risk
         storeys = (
             f", up to {row['max_storeys']} storeys ({row['storeys']})"
             if "max_storeys" in row
             else ""
         )
-        conditions = [f"it is {row['condition']}"] if "condition" in row else []
-        if "max_storeys" in row and floors is None:
-            conditions.append(f"it has at most {row['max_storeys']} storeys")
         condition = f" if {' and '.join(conditions)}" if conditions else ""
         eligible.append(
             f"Low-risk building ({rb.abbr} r.2(1)(bna)){condition}: Group {row['occupancy']} "

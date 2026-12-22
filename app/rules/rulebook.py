@@ -109,7 +109,8 @@ class Rulebook:
                 f" p.{pages[0]}" if len(pages) == 1 else f" p.{pages[0]}-{pages[-1]}"
             )
         table = f", Table {src['table']}" if src.get("table") else ""
-        return f"{self.abbr} r.{src['rule']}{table} ({doc['notification']}{where})"
+        rule = src["rule"] if src["rule"].startswith("Schedule") else f"r.{src['rule']}"
+        return f"{self.abbr} {rule}{table} ({doc['notification']}{where})"
 
     @property
     def version(self) -> str:
@@ -242,6 +243,19 @@ class Rulebook:
     @property
     def low_risk(self) -> Dict[str, Any]:
         return self.raw["low_risk"]
+
+    # -- fees, documents and inspection (app/rules/submission.py) ------------------------
+    @property
+    def fees(self) -> Dict[str, Any]:
+        return self.raw["fees"]
+
+    @property
+    def submission(self) -> Dict[str, Any]:
+        return self.raw["submission"]
+
+    @property
+    def inspection(self) -> Dict[str, Any]:
+        return self.raw["inspection"]
 
     def definition(self, name: str) -> Dict[str, Any]:
         return self.raw["definitions"][name]

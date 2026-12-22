@@ -53,6 +53,9 @@ class Application(Base):
     latest_result = Column(JSON, nullable=True)
     manual_entry = Column(Boolean, nullable=False, default=False)
     acknowledged_open_queries = Column(Boolean, nullable=False, default=False)
+    # Ids of the checklist documents the applicant confirmed (app/rules/submission.py).
+    confirmed_items = Column(JSON, nullable=True)
+    acknowledged_unconfirmed_items = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, nullable=False, default=_now)
     updated_at = Column(DateTime, nullable=False, default=_now, onupdate=_now)
 
